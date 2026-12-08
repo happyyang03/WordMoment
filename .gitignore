@@ -3,3 +3,10 @@ __pycache__/
 *.sqlite3*
 .venv/
 work/
+
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/

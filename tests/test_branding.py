@@ -4,8 +4,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import app
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from wordmoment import app
 
 
 class BrandingTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class BrandingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder)
             for platform in ('win32', 'darwin', 'linux'):
-                with self.subTest(platform=platform), patch('app.sys.platform', platform), patch('app.Path.home', return_value=base), patch.dict(os.environ, {'LOCALAPPDATA':folder,'XDG_DATA_HOME':folder}, clear=True):
+                with self.subTest(platform=platform), patch('wordmoment.app.sys.platform', platform), patch('wordmoment.app.Path.home', return_value=base), patch.dict(os.environ, {'LOCALAPPDATA':folder,'XDG_DATA_HOME':folder}, clear=True):
                     location=base/'Library'/'Application Support' if platform=='darwin' else base
                     current=location/('wordmoment' if platform=='linux' else 'WordMoment')
                     legacy=location/('desktop-words' if platform=='linux' else 'DesktopWords')

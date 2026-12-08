@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 import re
 
-source = Path('work/ecdict.csv')
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / 'src' / 'wordmoment' / 'data'
+source = ROOT / 'work' / 'ecdict.csv'
 selected = []
 counts = dict(source_rows=0, ielts_rows=0, selected_ielts_rows=0, core_only_rows=0,
               missing_translation=0, truncated_meanings=0, inferred_pos=0, editorial_pos=0, unknown_pos=0)
@@ -48,7 +50,7 @@ with source.open(encoding='utf-8-sig', newline='') as f:
         seen.add(key)
         selected.append((english,pos,meaning))
         counts['selected_ielts_rows' if ielts else 'core_only_rows'] += 1
-with Path('data/default.tsv').open('w', encoding='utf-8', newline='') as f:
+with (DATA / 'default.tsv').open('w', encoding='utf-8', newline='') as f:
     writer=csv.writer(f,delimiter='\t')
     writer.writerow(('english','pos','meaning'))
     writer.writerows(sorted(selected,key=lambda x:x[0].casefold()))
@@ -59,5 +61,5 @@ report = {'source':'https://github.com/skywind3000/ECDICT',
           'selection':'All ielts-tagged entries UNION oxford=1 UNION cet4-tagged entries',
           'counts':counts,'default_entries':len(selected),
           'limitations':'Community tags, not an official IELTS syllabus or score guarantee. Meanings normalized to one line; >300 characters shortened. POS inferred from translation prefixes, with editorial labels for remaining entries (phr. means phrase, pl. means plural). Community definitions may contain errors or non-primary senses.'}
-Path('data/coverage.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
+(DATA / 'coverage.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(report,ensure_ascii=False,indent=2))

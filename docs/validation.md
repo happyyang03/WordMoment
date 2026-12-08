@@ -23,3 +23,7 @@ macOS/Linux 实机、不同桌面环境的透明度／置顶；多显示器；�
 ## 词刻更名验证
 
 10 项核心测试通过，新增名称、Windows/macOS/Linux 数据目录兼容、新旧环境变量优先级检查。词刻标题的窗口冒烟测试通过。项目位于 D:/WordMoment，词刻.code-workspace 使用相对路径。
+
+## 开源目录整理验证
+
+源码已迁至 src/wordmoment，默认词库随应用包保存；根 app.py 保留原启动方式。10 项核心测试、真实窗口冒烟测试均通过。离线构建 wordmoment-0.2.0 wheel 成功，已核查包内词库、覆盖报告及上游许可，确认 7,702 条词库数据随包提供。检查根启动入口及 README、贡献指南、开发说明的本地链接均通过。start.bat 未修改。GitHub Actions 配置已添加，尚未在 GitHub 托管环境执行；Windows 安装包仍未提供。

@@ -3,8 +3,8 @@ import sys
 from pathlib import Path
 import tempfile
 import tkinter as tk
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import App, Store, enable_dpi_awareness
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from wordmoment.app import App, Store, enable_dpi_awareness
 from unittest.mock import patch
 
 with tempfile.TemporaryDirectory() as folder:
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as folder:
         style = ctypes.windll.user32.GetWindowLongW(ctypes.c_void_p(app.hwnd), -20)
         assert style & 0x08000000, 'WS_EX_NOACTIVATE missing'
     app.restore()
-    with patch('app.idle_seconds', return_value=120), patch('app.time.monotonic', return_value=1000):
+    with patch('wordmoment.app.idle_seconds', return_value=120), patch('wordmoment.app.time.monotonic', return_value=1000):
         before = store.stats()[2]
         app.tick()
         root.update_idletasks()
@@ -55,10 +55,10 @@ with tempfile.TemporaryDirectory() as folder:
         assert store.stats()[2] == before + 1
         app.tick()
         assert store.stats()[2] == before + 1
-    with patch('app.idle_seconds', return_value=120), patch('app.time.monotonic', return_value=1121):
+    with patch('wordmoment.app.idle_seconds', return_value=120), patch('wordmoment.app.time.monotonic', return_value=1121):
         app.tick()
         assert store.stats()[2] == before + 2
-    with patch('app.idle_seconds', return_value=0), patch.object(root, 'winfo_pointerxy', return_value=(-1,-1)):
+    with patch('wordmoment.app.idle_seconds', return_value=0), patch.object(root, 'winfo_pointerxy', return_value=(-1,-1)):
         app.tick()
         root.update_idletasks()
         assert not app.card.winfo_viewable()
@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as folder:
     app.fields['height'].set('340')
     app.fields['x'].set('99999')
     app.fields['y'].set('99999')
-    with patch('app.messagebox.showinfo'):
+    with patch('wordmoment.app.messagebox.showinfo'):
         app.save()
     app.preview()
     root.update()
@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as folder:
     # Separate capture is optional; normal smoke tests never need Pillow.
     if '--capture' in sys.argv:
         from PIL import ImageGrab
-        from app import ROOT, parse_words
+        from wordmoment.app import ROOT, parse_words
         store.add(parse_words((ROOT/'data/default.tsv').read_text(encoding='utf-8'),'\t'))
         app.refresh()
         assert len(app.tree.get_children())==7704

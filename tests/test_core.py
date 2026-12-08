@@ -2,8 +2,8 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import Store, parse_words, idle_seconds
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from wordmoment.app import Store, parse_words, idle_seconds
 
 
 class CoreTests(unittest.TestCase):

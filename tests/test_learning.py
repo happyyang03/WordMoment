@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import Store, parse_words
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from wordmoment.app import Store, parse_words
 
 
 class LearningTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class LearningTests(unittest.TestCase):
             s.mark(1,'mastered',1)
             self.assertEqual({w[1] for w in s.candidates()}, {'calm','quiet'})
             s.mark(3,'priority',1)
-            with patch('app.random.choices', return_value=[s.candidates()[0]]) as choose:
+            with patch('wordmoment.app.random.choices', return_value=[s.candidates()[0]]) as choose:
                 s.choose()
                 self.assertEqual(choose.call_args.kwargs['weights'], [3,1])
             self.assertEqual(s.choose(3)[0],4)
@@ -47,7 +47,7 @@ class LearningTests(unittest.TestCase):
             s.db.close()
 
     def test_bundled_data(self):
-        root=Path(__file__).resolve().parents[1]
+        root=Path(__file__).resolve().parents[1] / 'src' / 'wordmoment'
         words=parse_words((root/'data/default.tsv').read_text(encoding='utf-8'),'\t')
         report=json.loads((root/'data/coverage.json').read_text(encoding='utf-8'))
         self.assertEqual(len(words),report['default_entries'])
