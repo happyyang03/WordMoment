@@ -1,4 +1,4 @@
-# 桌面单词 · 仪表盘版
+# 词刻 (WordMoment) · 仪表盘版
 
 中文、离线、Windows 优先。Python 标准库实现，无第三方运行依赖。代码 MIT；默认词库为 ECDICT 派生数据，MIT 许可详见 data/ECDICT-LICENSE 与 data/SOURCES.md。
 
@@ -41,10 +41,10 @@ journey,n.,旅程
 
 SQLite 保存词库、曝光、配置、标熟和重点。不联网，不采集按键内容。预览也计曝光；**展示不等于阅读、记忆或掌握；标熟是用户主动标记**。今日按本机日期，跨日后下一次展示／刷新更新。
 
-- Windows：%LOCALAPPDATA%/DesktopWords/words.sqlite3
-- macOS：~/Library/Application Support/DesktopWords/words.sqlite3
-- Linux：$XDG_DATA_HOME/desktop-words/words.sqlite3（默认 ~/.local/share）
-- 环境变量 DESKTOP_WORDS_DATA 可指定独立数据目录。
+- Windows：%LOCALAPPDATA%/WordMoment/words.sqlite3
+- macOS：~/Library/Application Support/WordMoment/words.sqlite3
+- Linux：$XDG_DATA_HOME/wordmoment/words.sqlite3（默认 ~/.local/share）
+- 环境变量 WORDMOMENT_DATA 可指定独立数据目录；兼容旧变量 DESKTOP_WORDS_DATA，新变量优先。
 
 升级时先退出旧程序，建议备份数据库。新版增加状态表，不删除旧数据。一次只运行一个实例；退出后删除数据库可重置，下次启动重新加载默认词库。
 
@@ -54,3 +54,11 @@ SQLite 保存词库、曝光、配置、标熟和重点。不联网，不采集�
 
 下载 ECDICT CSV 到 work/ecdict.csv 后运行 `python tools/build_vocab.py` 可重新生成默认词库与覆盖报告；运行软件无需联网。
 =======
+
+## 项目位置与更名兼容
+
+项目目录：`D:\WordMoment`，应用名称：**词刻**，英文标识：WordMoment。
+使用该目录的 `start.bat` 启动，脚本按自身位置定位项目，不依赖旧的 C 盘目录。
+也可打开 `词刻.code-workspace`，在 VS Code 中载入项目；工作区使用相对路径，可继续移动。
+
+新安装使用上述 WordMoment 数据目录。已有旧版 DesktopWords（Linux 为 desktop-words）数据库时，如果新目录尚无数据库，会继续读取旧目录，保留词库、统计、标熟和重点记录；不会自动移动或删除旧数据。新旧目录都有数据库时优先使用新目录，不自动合并。实际使用路径在仪表盘显示。代码、默认词库均根据 app.py 的位置读取，因此移动源码无需改硬编码路径。

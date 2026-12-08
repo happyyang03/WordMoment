@@ -14,6 +14,7 @@ with tempfile.TemporaryDirectory() as folder:
     root = tk.Tk()
     app = App(root, store)
     root.update()
+    assert root.title() == '词刻 · 仪表盘'
     assert len(app.tabs.tabs()) == 4
     assert app.period == 120
     app.preview()

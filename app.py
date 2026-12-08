@@ -1,4 +1,4 @@
-"""Desktop Words — MIT licensed, Python standard library only."""
+"""词刻 (WordMoment) — MIT licensed, Python standard library only."""
 import csv
 import ctypes
 import io
@@ -12,6 +12,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+APP_NAME = '词刻'
+APP_ID = 'WordMoment'
 ROOT = Path(__file__).resolve().parent
 
 
@@ -24,13 +26,24 @@ def enable_dpi_awareness():
 
 
 def data_dir():
-    if os.environ.get('DESKTOP_WORDS_DATA'):
-        return Path(os.environ['DESKTOP_WORDS_DATA'])
+    # Preserve explicit overrides and existing databases from the previous name.
+    override = os.environ.get('WORDMOMENT_DATA') or os.environ.get('DESKTOP_WORDS_DATA')
+    if override:
+        return Path(override).expanduser()
     if sys.platform == 'win32':
-        return Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'DesktopWords'
-    if sys.platform == 'darwin':
-        return Path.home() / 'Library' / 'Application Support' / 'DesktopWords'
-    return Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'desktop-words'
+        base = Path(os.environ.get('LOCALAPPDATA', str(Path.home())))
+        current, legacy = base / APP_ID, base / 'DesktopWords'
+    elif sys.platform == 'darwin':
+        base = Path.home() / 'Library' / 'Application Support'
+        current, legacy = base / APP_ID, base / 'DesktopWords'
+    else:
+        base = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share')))
+        current, legacy = base / 'wordmoment', base / 'desktop-words'
+    if (current / 'words.sqlite3').is_file():
+        return current
+    if (legacy / 'words.sqlite3').is_file():
+        return legacy
+    return current
 
 
 def parse_words(text, delimiter=None):
@@ -159,7 +172,7 @@ class App:
         self.card = None
         self.last_id = None
         self.next_at = 0
-        root.title('桌面单词 · 仪表盘')
+        root.title(f'{APP_NAME} · 仪表盘')
         scale = max(1, float(root.tk.call('tk', 'scaling')) / (96/72))
         root.geometry(f'{min(int(980*scale),root.winfo_screenwidth()-60)}x{min(int(720*scale),root.winfo_screenheight()-100)}')
         root.minsize(min(int(860*scale),root.winfo_screenwidth()-60), min(int(640*scale),root.winfo_screenheight()-100))
@@ -174,7 +187,7 @@ class App:
         style.configure('Treeview', rowheight=30, font=('Microsoft YaHei UI', 10))
         box = ttk.Frame(root, padding=24)
         box.pack(fill='both', expand=True)
-        ttk.Label(box, text='桌面单词  /  轻轻看一眼', style='Title.TLabel').pack(anchor='w')
+        ttk.Label(box, text=f'{APP_NAME}  /  轻轻看一眼', style='Title.TLabel').pack(anchor='w')
         ttk.Label(box, text='低打扰曝光 · 关注陌生词 · 按自己的节奏积累').pack(anchor='w', pady=(4, 18))
         self.tabs = ttk.Notebook(box)
         self.tabs.pack(fill='both', expand=True)
@@ -417,7 +430,7 @@ class App:
                 self.card.attributes('-toolwindow', True)
             panel = ttk.Frame(self.card, padding=18, relief='solid', borderwidth=1)
             panel.pack(fill='both', expand=True)
-            title = ttk.Label(panel, text='轻轻看一眼 · 拖动此处移动', cursor='fleur')
+            title = ttk.Label(panel, text=f'{APP_NAME} · 拖动此处移动', cursor='fleur')
             title.pack(anchor='w', pady=(0, 8))
             title.bind('<ButtonPress-1>', self.drag_start)
             title.bind('<B1-Motion>', self.drag_move)
