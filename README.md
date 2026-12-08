@@ -53,3 +53,4 @@ SQLite 保存词库、曝光、配置、标熟和重点。不联网，不采集�
 执行 `python -m unittest discover -s tests -v` 和 `python tests/gui_smoke.py`。后者需图形桌面，使用临时数据库，自动关闭窗口。结果及未验证部分见 VALIDATION.md。
 
 下载 ECDICT CSV 到 work/ecdict.csv 后运行 `python tools/build_vocab.py` 可重新生成默认词库与覆盖报告；运行软件无需联网。
+=======
