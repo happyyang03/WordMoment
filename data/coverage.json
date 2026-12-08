@@ -1,0 +1,21 @@
+{
+  "source": "https://github.com/skywind3000/ECDICT",
+  "download_url": "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
+  "retrieved_date": "2026-12-08",
+  "license": "MIT (see ECDICT-LICENSE)",
+  "source_sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+  "selection": "All ielts-tagged entries UNION oxford=1 UNION cet4-tagged entries",
+  "counts": {
+    "source_rows": 770611,
+    "ielts_rows": 5040,
+    "selected_ielts_rows": 5040,
+    "core_only_rows": 2662,
+    "missing_translation": 0,
+    "truncated_meanings": 0,
+    "inferred_pos": 7702,
+    "editorial_pos": 162,
+    "unknown_pos": 0
+  },
+  "default_entries": 7702,
+  "limitations": "Community tags, not an official IELTS syllabus or score guarantee. Meanings normalized to one line; >300 characters shortened. POS inferred from translation prefixes, with editorial labels for remaining entries (phr. means phrase, pl. means plural). Community definitions may contain errors or non-primary senses."
+}
