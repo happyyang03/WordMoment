@@ -1,5 +1,6 @@
 """词刻 (WordMoment) — MIT licensed, Python standard library only."""
 import csv
+import hashlib
 import ctypes
 import io
 import json
@@ -11,6 +12,9 @@ import sys
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from .views import build_ui, build_floating
+from .vocabulary import LibraryManager
+from .import_dialogs import NewLibraryDialog, ImportDialog, DeleteDialog
 
 APP_NAME = '词刻'
 APP_ID = 'WordMoment'
@@ -44,6 +48,14 @@ def data_dir():
     if (legacy / 'words.sqlite3').is_file():
         return legacy
     return current
+
+
+def library_dir():
+    override = os.environ.get('WORDMOMENT_LIBRARIES')
+    if override:
+        return Path(override).expanduser()
+    project = ROOT.parents[1]
+    return project / '词库' if (project / 'pyproject.toml').is_file() else data_dir() / '词库'
 
 
 def parse_words(text, delimiter=None):
@@ -81,7 +93,9 @@ def parse_words(text, delimiter=None):
 
 class Store:
     def __init__(self, path):
+        self.path = Path(path)
         self.db = sqlite3.connect(path)
+        self.db.create_function('casefold', 1, lambda text: text.casefold(), deterministic=True)
         self.db.executescript('''
             CREATE TABLE IF NOT EXISTS words (
                 id INTEGER PRIMARY KEY, english TEXT, pos TEXT, meaning TEXT,
@@ -90,6 +104,8 @@ class Store:
                 id INTEGER PRIMARY KEY, word_id INTEGER, day TEXT, at TEXT);
             CREATE TABLE IF NOT EXISTS word_state (
                 english TEXT PRIMARY KEY, mastered INTEGER DEFAULT 0, priority INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS library_members (
+                library_id TEXT, word_id INTEGER, PRIMARY KEY(library_id,word_id));
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         ''')
 
@@ -100,8 +116,25 @@ class Store:
                                 [(*r, json.dumps([s.casefold() for s in r], ensure_ascii=False)) for r in rows])
         return self.db.total_changes - before
 
-    def words(self):
-        return self.db.execute('SELECT id,english,pos,meaning FROM words').fetchall()
+    def words(self, library_id=None):
+        if library_id is None:
+            return self.db.execute('SELECT id,english,pos,meaning FROM words').fetchall()
+        return self.db.execute('SELECT w.id,w.english,w.pos,w.meaning FROM words w JOIN library_members m ON m.word_id=w.id WHERE m.library_id=?', (library_id,)).fetchall()
+
+    def sync_library(self, library_id, rows):
+        prepared = [(*r, json.dumps([v.casefold() for v in r], ensure_ascii=False)) for r in rows]
+        with self.db:
+            self.db.executemany('INSERT OR IGNORE INTO words(english,pos,meaning,key) VALUES(?,?,?,?)', prepared)
+            self.db.execute('DELETE FROM library_members WHERE library_id=?', (library_id,))
+            self.db.executemany('INSERT OR IGNORE INTO library_members(library_id,word_id) SELECT ?,id FROM words WHERE key=?', [(library_id,r[3]) for r in prepared])
+
+    def retain_libraries(self, identifiers):
+        with self.db:
+            if identifiers:
+                placeholders = ','.join('?' for _ in identifiers)
+                self.db.execute(f'DELETE FROM library_members WHERE library_id NOT IN ({placeholders})', identifiers)
+            else:
+                self.db.execute('DELETE FROM library_members')
 
     def state(self, english):
         row = self.db.execute('SELECT mastered,priority FROM word_state WHERE english=?',
@@ -116,17 +149,20 @@ class Store:
             self.db.execute('INSERT OR IGNORE INTO word_state(english) VALUES(?)', (english,))
             self.db.execute(f'UPDATE word_state SET {field}=? WHERE english=?', (int(bool(value)), english))
 
-    def annotated(self):
-        return self.db.execute("""SELECT w.id,w.english,w.pos,w.meaning,
+    def annotated(self, library_id=None):
+        query = """SELECT w.id,w.english,w.pos,w.meaning,
             COALESCE(s.mastered,0),COALESCE(s.priority,0) FROM words w
-            LEFT JOIN word_state s ON s.english=lower(w.english)""").fetchall()
+            LEFT JOIN word_state s ON s.english=casefold(w.english)"""
+        if library_id is not None:
+            return self.db.execute(query + ' WHERE w.id IN (SELECT word_id FROM library_members WHERE library_id=?)', (library_id,)).fetchall()
+        return self.db.execute(query).fetchall()
 
-    def candidates(self, last_id=None):
-        words = [w for w in self.annotated() if not w[4]]
+    def candidates(self, last_id=None, library_id=None):
+        words = [w for w in self.annotated(library_id) if not w[4]]
         return [w for w in words if w[0] != last_id] or words
 
-    def choose(self, last_id=None):
-        words = self.candidates(last_id)
+    def choose(self, last_id=None, library_id=None):
+        words = self.candidates(last_id, library_id)
         return random.choices(words, weights=[3 if w[5] else 1 for w in words], k=1)[0] if words else None
 
     def record(self, word_id):
@@ -164,8 +200,19 @@ def idle_seconds():
 
 
 class App:
-    def __init__(self, root, store):
+    def __init__(self, root, store, libraries=None):
         self.root, self.store = root, store
+        self.libraries = libraries or LibraryManager(library_dir(), ROOT / 'data' / 'default.tsv')
+        library_warnings = self.libraries.synchronize(store)
+        self.available_libraries = self.libraries.libraries()
+        if not self.available_libraries:
+            raise ValueError('没有可识别的词库。请检查词库目录及 meta.json，原文件不会被改写。')
+        self.active_library = store.get('active_library', 'default')
+        if self.active_library not in {lib.id for lib in self.available_libraries}:
+            self.active_library = self.available_libraries[0].id
+        self.list_library = self.active_library
+        self.pending_import = None
+        self.dialogs = []
         self.paused = False
         self.closed = False
         self.manual = False
@@ -174,141 +221,60 @@ class App:
         self.next_at = 0
         root.title(f'{APP_NAME} · 仪表盘')
         scale = max(1, float(root.tk.call('tk', 'scaling')) / (96/72))
-        root.geometry(f'{min(int(980*scale),root.winfo_screenwidth()-60)}x{min(int(720*scale),root.winfo_screenheight()-100)}')
-        root.minsize(min(int(860*scale),root.winfo_screenwidth()-60), min(int(640*scale),root.winfo_screenheight()-100))
+        root.geometry(f'{min(int(1120*scale),root.winfo_screenwidth()-60)}x{min(int(780*scale),root.winfo_screenheight()-100)}')
+        root.minsize(min(int(980*scale),root.winfo_screenwidth()-60), min(int(640*scale),root.winfo_screenheight()-100))
         root.protocol('WM_DELETE_WINDOW', self.quit)
-        style = ttk.Style(root)
-        style.theme_use('clam')
-        style.configure('TFrame', background='#f3f6fb')
-        style.configure('TLabel', background='#f3f6fb', foreground='#23334d', font=('Microsoft YaHei UI', 10))
-        style.configure('TButton', padding=(10, 7), font=('Microsoft YaHei UI', 10))
-        style.configure('Title.TLabel', font=('Microsoft YaHei UI', 23, 'bold'))
-        style.configure('Metric.TLabel', font=('Microsoft YaHei UI', 20, 'bold'), foreground='#245bc1')
-        style.configure('Treeview', rowheight=30, font=('Microsoft YaHei UI', 10))
-        box = ttk.Frame(root, padding=24)
-        box.pack(fill='both', expand=True)
-        ttk.Label(box, text=f'{APP_NAME}  /  轻轻看一眼', style='Title.TLabel').pack(anchor='w')
-        ttk.Label(box, text='低打扰曝光 · 关注陌生词 · 按自己的节奏积累').pack(anchor='w', pady=(4, 18))
-        self.tabs = ttk.Notebook(box)
-        self.tabs.pack(fill='both', expand=True)
-        self.pages = {}
-        for name in ('仪表盘', '卡片设置', '词库导入', '单词列表'):
-            page = ttk.Frame(self.tabs, padding=20)
-            self.tabs.add(page, text='  ' + name + '  ')
-            self.pages[name] = page
-        dashboard = self.pages['仪表盘']
-        metrics = ttk.Frame(dashboard)
-        metrics.pack(fill='x', pady=12)
-        self.metrics = []
-        for label in ('今日展示', '累计展示', '已标熟', '重点关注'):
-            tile = ttk.LabelFrame(metrics, text=label, padding=18)
-            tile.pack(side='left', fill='x', expand=True, padx=5)
-            var = tk.StringVar(value='0')
-            self.metrics.append(var)
-            ttk.Label(tile, textvariable=var, style='Metric.TLabel').pack()
-        self.status = tk.StringVar()
-        ttk.Label(dashboard, textvariable=self.status, font=('', 13)).pack(anchor='w', pady=18)
-        controls = ttk.Frame(dashboard)
-        controls.pack(fill='x', pady=8)
-        self.pause_button = ttk.Button(controls, text='暂停', command=self.pause)
-        self.pause_button.pack(side='left')
-        for label, command in [('恢复 / 退出预览', self.restore), ('手动预览', self.preview), ('最小化到后台', self.background)]:
-            ttk.Button(controls, text=label, command=command).pack(side='left', padx=5)
-        self.statistics = tk.StringVar()
-        ttk.Label(dashboard, textvariable=self.statistics).pack(anchor='w', pady=16)
-        ttk.Label(dashboard, text='展示 ≠ 记忆；标熟是你的主动判断，可在列表撤销。\nWindows 支持全局空闲检测；macOS / Linux 仅支持手动预览。\n浮卡关闭可恢复，主窗口关闭将退出。无托盘。', wraplength=790).pack(anchor='w', pady=10)
-        ttk.Label(dashboard, text=f'本地存储：{data_dir()}\n数据仅保存在本机，不采集按键内容。', wraplength=790).pack(anchor='w')
-        settings = self.pages['卡片设置']
-        # One-time upgrade of the requested rotation default; later user edits persist.
+        # Preserve saved values and the existing one-time rotation upgrade.
         if not store.get('rotation_v2', False):
             store.set('interval', 120)
             store.set('rotation_v2', True)
         defaults = {'threshold': 60, 'interval': 120, 'opacity': 92, 'width': 420, 'height': 300,
                     'x': max(0, root.winfo_screenwidth()-450), 'y': max(0, root.winfo_screenheight()-380)}
         self.config = {key: int(store.get(key, value)) for key, value in defaults.items()}
-        self.fields = {}
-        labels = [('threshold', '空闲阈值 / 秒（1–3600）'), ('interval', '轮换频率 / 秒（3–3600，默认 120）'),
-                  ('opacity', '不透明度 / %（30–100）'), ('width', '卡片宽度 / 像素（360–1000）'),
-                  ('height', '卡片高度 / 像素（240–800）'), ('x', '位置 X / 主屏左边起'), ('y', '位置 Y / 主屏顶边起')]
-        for i, (key, label) in enumerate(labels):
-            ttk.Label(settings, text=label).grid(row=i, column=0, sticky='w', pady=7)
-            var = tk.StringVar(value=str(self.config[key]))
-            self.fields[key] = var
-            ttk.Entry(settings, textvariable=var, width=14).grid(row=i, column=1, padx=20)
-        self.threshold, self.interval = self.fields['threshold'], self.fields['interval']
         self.idle_limit, self.period = self.config['threshold'], self.config['interval']
-        ttk.Button(settings, text='保存并应用外观', command=self.save).grid(row=7, column=0, pady=16, sticky='w')
-        ttk.Button(settings, text='预览卡片', command=self.preview).grid(row=7, column=1)
-        ttk.Label(settings, text='可拖动浮卡标题调整位置，松开后自动保存。坐标与大小会限制在主屏内。', wraplength=760).grid(row=8, column=0, columnspan=2, sticky='w')
-        library = self.pages['词库导入']
-        ttk.Label(library, text='添加自己的词汇', font=('', 16, 'bold')).pack(anchor='w', pady=10)
-        form = ttk.Frame(library)
-        form.pack(fill='x', pady=12)
-        self.entries = []
-        for i, label in enumerate(('英文', '词性', '中文释义')):
-            ttk.Label(form, text=label).grid(row=0, column=i, sticky='w')
-            entry = ttk.Entry(form, width=(20 if i<2 else 36))
-            entry.grid(row=1, column=i, padx=(0, 10), pady=8)
-            self.entries.append(entry)
-        self.add_priority = tk.BooleanVar()
-        ttk.Checkbutton(library, text='新增后加入重点关注（同条件下抽取权重为普通词的 3 倍）', variable=self.add_priority).pack(anchor='w')
-        ttk.Button(library, text='添加单词', command=self.add_one).pack(anchor='w', pady=12)
-        ttk.Separator(library).pack(fill='x', pady=12)
-        ttk.Button(library, text='导入 UTF-8 TSV / CSV', command=self.import_file).pack(anchor='w')
-        ttk.Label(library, text='三列：英文、词性、中文释义；整批校验后追加，重复项跳过。\n可选表头：english / pos / meaning。CSV 含逗号的字段需用双引号。', wraplength=780).pack(anchor='w', pady=12)
-        self.count = tk.StringVar()
-        ttk.Label(library, textvariable=self.count).pack(anchor='w')
-        ttk.Label(library, text='默认词库：ECDICT 雅思标签 + 基础核心词。\n这是备考辅助词库，不是官方完整考纲；来源、许可和覆盖报告见 data 目录。', wraplength=780).pack(anchor='w', pady=16)
-        listing = self.pages['单词列表']
-        toolbar = ttk.Frame(listing)
-        toolbar.pack(fill='x')
-        self.filter = tk.StringVar(value='全部')
-        menu = ttk.Combobox(toolbar, textvariable=self.filter, values=['全部', '待展示', '已标熟', '重点关注'], state='readonly', width=12)
-        menu.pack(side='left')
-        menu.bind('<<ComboboxSelected>>', lambda e: self.refresh_list())
-        self.search = tk.StringVar()
-        ttk.Entry(toolbar, textvariable=self.search, width=24).pack(side='left', padx=8)
-        ttk.Button(toolbar, text='搜索英文 / 释义', command=self.refresh_list).pack(side='left')
-        self.tree = ttk.Treeview(listing, columns=('word', 'pos', 'meaning', 'state'), show='headings', selectmode='browse')
-        for key, label, width in [('word','英文',150),('pos','词性',70),('meaning','中文释义',420),('state','状态',100)]:
-            self.tree.heading(key, text=label)
-            self.tree.column(key, width=width, minwidth=50)
-        scroll = ttk.Scrollbar(listing, orient='vertical', command=self.tree.yview)
-        scroll.pack(side='right', fill='y', pady=12)
-        self.tree.configure(yscrollcommand=scroll.set)
-        self.tree.pack(fill='both', expand=True, pady=12)
-        actions = ttk.Frame(listing)
-        actions.pack(fill='x')
-        for label, field, value in [('标熟', 'mastered', 1), ('撤销标熟', 'mastered', 0), ('重点关注', 'priority', 1), ('取消关注', 'priority', 0)]:
-            ttk.Button(actions, text=label, command=lambda f=field,v=value: self.mark_selected(f,v)).pack(side='left', padx=4)
+        build_ui(self, data_dir())
         self.refresh()
-        root.after(500, self.tick)
+        if library_warnings:
+            self.notify('部分词库未加载：' + '；'.join(library_warnings)[:180])
+        self.timer_id = root.after(500, self.tick)
 
     def refresh_list(self):
         selected = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
         query = self.search.get().strip().casefold()
-        for w in self.store.annotated():
+        visible = 0
+        for w in self.store.annotated(self.list_library):
             if query and query not in (w[1] + ' ' + w[3]).casefold():
                 continue
             if self.filter.get() == '已标熟' and not w[4]: continue
             if self.filter.get() == '重点关注' and not w[5]: continue
             if self.filter.get() == '待展示' and w[4]: continue
             state = ('已标熟' if w[4] else '待展示') + (' · 重点' if w[5] else '')
-            self.tree.insert('', 'end', iid=str(w[0]), values=(*w[1:4], state))
-        if selected and self.tree.exists(selected[0]):
-            self.tree.selection_set(selected[0])
+            index = visible
+            visible += 1
+            self.tree.insert('', 'end', iid=str(w[0]), values=(*w[1:4], state), tags=('alternate',) if index % 2 else ())
+        retained = [item for item in selected if self.tree.exists(item)]
+        if retained:
+            self.tree.selection_set(retained)
+        self.list_summary.set(f'显示 {visible} 条词汇 · 选择一行后可以调整标记' if visible else '没有找到单词，可以调整搜索条件或添加词汇。')
+        self.selection_changed()
 
     def refresh(self):
         a, b, c, d = self.store.stats()
-        rows = self.store.annotated()
+        rows = self.store.annotated(self.active_library)
+        self.library_size=len(rows)
+        self.can_display=any(not word[4] for word in rows)
         mastered = len({w[1].casefold() for w in rows if w[4]})
         priority = len({w[1].casefold() for w in rows if w[5]})
         for var, value in zip(self.metrics, (a, c, mastered, priority)):
             var.set(str(value))
-        self.statistics.set(f'今日看见 {b} 个不同词条  /  累计看见 {d} 个不同词条\n词库 {len(rows)} 条 · 标熟和重点按英文统一管理，包含该词全部释义。')
-        self.count.set(f'当前词库：{len(rows)} 条；按三列内容忽略大小写去重。')
+        self.statistics.set(f'今日接触 {b} 个不同词条  ·  累计接触 {d} 个  ·  当前词库 {len(rows)} 条')
+        self.count.set(f'当前展示：{self.current_library_name()} · {len(rows)} 条词汇\n词库目录：{self.libraries.root}')
+        self.rhythm.set(f'空闲 {self.idle_limit} 秒后出现\n每 {self.period} 秒更换一个单词')
         self.refresh_list()
+
+    def notify(self, text):
+        self.notice.set(text)
 
     def save(self):
         try:
@@ -328,7 +294,8 @@ class App:
         self.idle_limit, self.period = values['threshold'], values['interval']
         self.next_at = time.monotonic() + self.period
         self.apply_geometry()
-        messagebox.showinfo('已保存', '设置已保存并生效，可点击预览查看。')
+        self.rhythm.set(f'空闲 {self.idle_limit} 秒后出现\n每 {self.period} 秒更换一个单词')
+        self.notify('设置已保存，可点击预览查看。')
 
     def clamp_geometry(self):
         c = self.config
@@ -415,7 +382,7 @@ class App:
     def show_word(self):
         if self.paused or self.closed:
             return
-        word = self.store.choose(self.last_id)
+        word = self.store.choose(self.last_id, self.active_library)
         if word is None:
             self.hide()
             self.status.set('没有待展示单词，可在列表撤销标熟或导入新词。')
@@ -428,38 +395,12 @@ class App:
             self.card.attributes('-topmost', True)
             if sys.platform == 'win32':
                 self.card.attributes('-toolwindow', True)
-            panel = ttk.Frame(self.card, padding=18, relief='solid', borderwidth=1)
-            panel.pack(fill='both', expand=True)
-            title = ttk.Label(panel, text=f'{APP_NAME} · 拖动此处移动', cursor='fleur')
-            title.pack(anchor='w', pady=(0, 8))
-            title.bind('<ButtonPress-1>', self.drag_start)
-            title.bind('<B1-Motion>', self.drag_move)
-            title.bind('<ButtonRelease-1>', self.drag_end)
-            self.word_label = ttk.Label(panel, font=('', 23, 'bold'), wraplength=330)
-            self.word_label.pack(anchor='w')
-            self.meaning_label = tk.Text(panel, height=3, wrap='word', font=('Microsoft YaHei UI', 12), relief='flat', background='#f3f6fb', foreground='#23334d', takefocus=False)
-            self.meaning_label.pack(fill='both', expand=True, pady=8)
-            actions = ttk.Frame(panel)
-            actions.pack(anchor='e')
-            self.priority_button = ttk.Button(actions, text='重点关注', command=lambda: self.mark_current('priority'), takefocus=False)
-            self.priority_button.pack(side='left', padx=2)
-            ttk.Button(actions, text='标熟', command=lambda: self.mark_current('mastered'), takefocus=False, width=5).pack(side='left', padx=2)
-            for label, command in [('暂停', self.pause), ('跳过', self.show_word), ('×', self.close_card)]:
-                ttk.Button(actions, text=label, command=command, takefocus=False, width=4).pack(side='left', padx=2)
-            self.card.update_idletasks()
-            if sys.platform == 'win32':
-                user32 = ctypes.windll.user32
-                user32.GetParent.restype = ctypes.c_void_p
-                hwnd = user32.GetParent(self.card.winfo_id())
-                get_style = user32.GetWindowLongW
-                set_style = user32.SetWindowLongW
-                # WS_EX_NOACTIVATE prevents mouse clicks and showing from taking focus.
-                set_style(ctypes.c_void_p(hwnd), -20, get_style(ctypes.c_void_p(hwnd), -20) | 0x08000000)
-                self.hwnd = hwnd
+            build_floating(self)
         self.word_label.configure(text=word[1])
         self.meaning_label.configure(state='normal')
         self.meaning_label.delete('1.0', 'end')
-        self.meaning_label.insert('1.0', f'{word[2]}  {word[3]}')
+        self.meaning_label.insert('1.0', word[3])
+        self.pos_label.configure(text=word[2])
         self.meaning_label.configure(state='disabled')
         self.priority_button.configure(text='取消重点' if word[5] else '重点关注')
         self.apply_geometry()
@@ -481,6 +422,9 @@ class App:
         self.refresh()
 
     def tick(self):
+        if self.dialogs:
+            self.timer_id = self.root.after(500, self.tick)
+            return
         idle = idle_seconds()
         hovering = False
         if self.card and self.card.winfo_viewable():
@@ -489,6 +433,9 @@ class App:
                         and self.card.winfo_rooty() <= py < self.card.winfo_rooty()+self.card.winfo_height())
         if self.paused or self.closed:
             self.status.set('已暂停' if self.paused else '浮卡已关闭，可点击恢复。')
+        elif not self.can_display:
+            self.hide()
+            self.status.set('这个词库还没有单词，可单个添加或批量导入。' if not self.library_size else '当前词库已全部标熟，可在单词列表撤销标记。')
         elif self.manual:
             self.status.set('手动预览中：持续展示；可暂停或退出预览。')
             if time.monotonic() >= self.next_at:
@@ -504,38 +451,213 @@ class App:
             self.status.set('空闲展示中，键鼠活动后自动隐藏。')
             if time.monotonic() >= self.next_at:
                 self.show_word()
-        self.root.after(500, self.tick)
+        self.timer_id = self.root.after(500, self.tick)
+
+    def current_library_name(self):
+        return next((lib.name for lib in self.available_libraries if lib.id == self.active_library), '')
+
+    def update_library_options(self):
+        self.available_libraries = self.libraries.libraries()
+        names = [lib.name for lib in self.available_libraries]
+        self.library_menu.configure(values=names)
+        self.add_library_menu.configure(values=names)
+        self.bulk_library_menu.configure(values=names)
+        self.list_library_menu.configure(values=names)
+        self.library_choice.set(self.current_library_name())
+        for variable in (self.add_library_choice,self.bulk_library_choice):
+            if variable.get() not in names:
+                variable.set(self.current_library_name())
+        if self.list_library not in {lib.id for lib in self.available_libraries}:
+            self.list_library = self.active_library
+        self.list_library_choice.set(next((lib.name for lib in self.available_libraries if lib.id==self.list_library),''))
+
+    def create_empty_library(self, name):
+        try:
+            library = self.libraries.create_empty(name)
+            self.store.sync_library(library.id,[])
+            self.list_library = library.id
+            self.update_library_options()
+            self.add_library_choice.set(library.name)
+            self.bulk_library_choice.set(library.name)
+            self.search.set('')
+            self.filter.set('全部')
+            self.refresh()
+            self.notify(f'已创建空白词库“{library.name}”，可单个添加或批量导入。')
+            return True
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            messagebox.showerror('无法新建',str(exc))
+            return False
+
+    def select_list_library(self, event=None):
+        library = next((lib for lib in self.available_libraries if lib.name==self.list_library_choice.get()),None)
+        if library is None:
+            return
+        try:
+            self.store.sync_library(library.id,self.libraries.read(library))
+            self.list_library = library.id
+            self.tree.selection_remove(self.tree.selection())
+            self.refresh_list()
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            messagebox.showerror('无法读取词库',str(exc))
+
+    def selection_changed(self, event=None):
+        count=len(self.tree.selection())
+        for button in self.list_buttons:
+            button.configure(state='normal' if count==1 else 'disabled')
+        self.delete_button.configure(state='normal' if count else 'disabled',text=f'删除选中（{count}）' if count else '删除选中')
+
+    def select_all_visible(self, event=None):
+        self.tree.selection_set(self.tree.get_children())
+        self.selection_changed()
+        return 'break'
+
+    def delete_selected(self, event=None):
+        selected=set(self.tree.selection())
+        if not selected:
+            return
+        try:
+            library=self.libraries.get(self.list_library)
+            rows=[tuple(word[1:4]) for word in self.store.words(library.id) if str(word[0]) in selected]
+            if not rows:
+                return
+            fingerprint=hashlib.sha256(library.path.read_bytes()).hexdigest()
+            current=self.libraries.read(library)
+            from .vocabulary import key
+            if not {key(row) for row in rows} <= {key(row) for row in current}:
+                raise ValueError('选中的单词已变化，请重新读取词库。')
+            self.delete_dialog=DeleteDialog(self,library,rows,fingerprint)
+        except (OSError,ValueError) as exc:
+            messagebox.showerror('无法删除',str(exc))
+        return 'break'
+
+    def delete_confirmed(self, library, rows, fingerprint):
+        try:
+            count,_=self.libraries.delete_words(library.id,rows,fingerprint)
+            self.store.sync_library(library.id,self.libraries.read(library))
+            if library.id==self.active_library:
+                self.hide()
+                self.last_id,self.next_at=None,0
+            self.refresh()
+            self.notify(f'已从“{library.name}”删除 {count} 个词条，其他词库和使用记录保留。')
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            messagebox.showerror('删除未完成',str(exc))
+
+    def select_library(self, event=None):
+        name = self.library_choice.get()
+        lib = next((lib for lib in self.available_libraries if lib.name == name), None)
+        if lib is None:
+            return
+        try:
+            self.store.sync_library(lib.id, self.libraries.read(lib))
+            self.active_library = lib.id
+            self.store.set('active_library', lib.id)
+            self.add_library_choice.set(lib.name)
+            self.bulk_library_choice.set(lib.name)
+            self.list_library = lib.id
+            self.list_library_choice.set(lib.name)
+            self.last_id = None
+            self.hide()
+            self.next_at = 0
+            self.refresh()
+            self.notify(f'已切换至“{lib.name}”，之后只展示此词库中的单词。')
+        except (OSError, ValueError) as exc:
+            self.library_choice.set(self.current_library_name())
+            messagebox.showerror('词库读取失败', str(exc))
+
+    def reload_libraries(self):
+        try:
+            issues = self.libraries.synchronize(self.store)
+            self.update_library_options()
+            if not self.available_libraries:
+                raise ValueError('词库目录中没有可识别的词库，请恢复词库目录或默认词库。')
+            if self.active_library not in {lib.id for lib in self.available_libraries}:
+                self.active_library = self.available_libraries[0].id
+                self.store.set('active_library', self.active_library)
+                self.update_library_options()
+            self.hide()
+            self.last_id, self.next_at = None, 0
+            self.refresh()
+            if issues:
+                messagebox.showwarning('部分词库未加载', '\n'.join(issues))
+            else:
+                self.notify('词库已重新读取，原文件未被改写。')
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('读取失败', str(exc))
 
     def add_one(self):
         try:
-            values = [e.get().strip() for e in self.entries]
-            buffer = io.StringIO()
-            csv.writer(buffer, delimiter='\t').writerow(values)
-            n = self.store.add(parse_words(buffer.getvalue(), '\t'))
+            name = self.add_library_choice.get()
+            lib = next((lib for lib in self.available_libraries if lib.name == name), None)
+            if lib is None:
+                raise ValueError('请先选择添加到哪个词库。')
+            values = [entry.get() for entry in self.entries]
+            count, backup = self.libraries.add_word(lib.id, values)
+            self.store.sync_library(lib.id, self.libraries.read(lib))
             if self.add_priority.get():
-                for word in self.store.words():
-                    if word[1].casefold() == values[0].casefold():
+                for word in self.store.words(lib.id):
+                    if word[1].casefold() == values[0].strip().casefold():
                         self.store.mark(word[0], 'priority', 1)
+            if lib.id == self.active_library:
+                self.hide()
+                self.last_id,self.next_at = None,0
             self.refresh()
-            messagebox.showinfo('添加完成', f'新增 {n} 条。')
-        except ValueError as exc:
+            message = f'已保存到“{name}”。' if count else '内容一致，无需修改。'
+            if backup:
+                message += ' 修改前的版本已自动备份。'
+            self.notify(message)
+        except (OSError, ValueError, sqlite3.Error) as exc:
             messagebox.showerror('添加失败', str(exc))
 
-    def import_file(self):
-        path = filedialog.askopenfilename(filetypes=[('词库', '*.tsv *.csv'), ('全部文件', '*.*')])
+    def new_library(self):
+        self.new_library_dialog = NewLibraryDialog(self)
+
+    def choose_import_file(self):
+        target = next((lib for lib in self.available_libraries if lib.name == self.bulk_library_choice.get()),None)
+        if target is None:
+            messagebox.showerror('请选择词库','先选择要补充的词库。')
+            return
+        path=filedialog.askopenfilename(parent=self.root,filetypes=[('单词文件','*.csv *.tsv *.txt *.json *.xlsx'),('全部文件','*.*')])
         if not path:
             return
         try:
-            if Path(path).stat().st_size > 5 * 1024 * 1024:
-                raise ValueError('文件超过 5 MB，请拆分后导入。')
-            rows = parse_words(Path(path).read_text(encoding='utf-8-sig'), '\t' if Path(path).suffix.lower() == '.tsv' else ',')
-            n = self.store.add(rows)
+            report=self.libraries.inspect(path,mode='existing',target_id=target.id)
+            self.pending_import=report
+            self.report_dialog=ImportDialog(self,report)
+        except (OSError,ValueError) as exc:
+            messagebox.showerror('无法导入',str(exc))
+
+    def commit_import_report(self, report):
+        try:
+            lib = self.libraries.commit(report,confirmed=True)
+            self.store.sync_library(lib.id,self.libraries.read(lib))
+            self.update_library_options()
+            self.pending_import = None
+            self.hide()
+            self.last_id,self.next_at = None,0
             self.refresh()
-            messagebox.showinfo('导入完成', f'新增 {n} 条；有效且文件内去重后 {len(rows)} 条。已有重复项已跳过。')
-        except (OSError, UnicodeError, ValueError) as exc:
-            messagebox.showerror('导入失败（未写入）', str(exc))
+            self.notify(f'已导入“{lib.name}”：新增 {report.added} 个，更新 {report.updated} 个。')
+            return True
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            self.pending_import = None
+            messagebox.showerror('未完成导入',str(exc)+'\n如文件已保存，可点击“重新读取”恢复显示。')
+            return False
+
+    def reset_default_library(self):
+        if not messagebox.askyesno('恢复默认词库','恢复系统默认词库到首次修改前？\n当前内容会先备份，自定义词库和学习记录保留。'):
+            return
+        try:
+            self.libraries.reset_default()
+            self.store.sync_library('default',self.libraries.read(self.libraries.get('default')))
+            if self.active_library=='default':
+                self.hide()
+                self.last_id,self.next_at=None,0
+            self.refresh()
+            self.notify('系统默认词库已恢复。')
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            messagebox.showerror('未能恢复',str(exc))
 
     def quit(self):
+        self.root.after_cancel(self.timer_id)
         self.store.db.close()
         self.root.destroy()
 
@@ -544,12 +666,15 @@ def main():
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True)
     store = Store(folder / 'words.sqlite3')
-    if not store.get('seeded_ielts_v1', False):
-        store.add(parse_words((ROOT / 'data' / 'default.tsv').read_text(encoding='utf-8'), '\t'))
-        store.set('seeded_ielts_v1', True)
     enable_dpi_awareness()
     root = tk.Tk()
-    App(root, store)
+    try:
+        App(root, store)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        messagebox.showerror('词库启动失败', str(exc))
+        store.db.close()
+        root.destroy()
+        return
     root.mainloop()
 
 

@@ -1,0 +1,244 @@
+"""Desktop views built from the shared neutral component set."""
+import tkinter as tk
+from tkinter import ttk
+from .ui import Button, Card, Input, ScrollPage, COLORS, FONT, label, scale, install_theme
+from .library_views import build_selector, build_library_page
+
+
+def section(parent, title, description):
+    label(parent,title,23,'bold').pack(anchor='w')
+    label(parent,description,10,muted=True).pack(anchor='w',pady=(scale(parent,6),scale(parent,24)))
+
+
+def card(parent,title,description=None,**pack):
+    surface=Card(parent)
+    surface.pack(**pack)
+    label(surface.body,title,12,'bold').pack(anchor='w')
+    if description:
+        label(surface.body,description,9,muted=True,wraplength=scale(parent,600)).pack(anchor='w',pady=(6,16))
+    return surface.body
+
+
+def build_ui(app, data_path):
+    root=app.root
+    install_theme(root)
+    app.notice=tk.StringVar(value='离线可用，记录只留在此设备。')
+    shell=tk.Frame(root,bg=COLORS['background'])
+    shell.pack(fill='both',expand=True)
+    rail=tk.Frame(shell,bg=COLORS['subtle'],width=scale(root,190))
+    rail.pack(side='left',fill='y')
+    rail.pack_propagate(False)
+    brand=tk.Frame(rail,bg=COLORS['subtle'])
+    brand.pack(fill='x',padx=scale(root,18),pady=scale(root,24))
+    mark=Button(brand,text='刻',variant='primary',width=36,takefocus=False,cursor='arrow')
+    mark.pack(side='left',padx=(0,scale(root,10)))
+    titles=tk.Frame(brand,bg=COLORS['subtle'])
+    titles.pack(side='left')
+    label(titles,'词刻',13,'bold').pack(anchor='w')
+    label(titles,'WordMoment',8,muted=True).pack(anchor='w')
+    label(rail,'工作空间',8,muted=True).pack(anchor='w',padx=scale(root,24),pady=(scale(root,16),scale(root,8)))
+    nav=tk.Frame(rail,bg=COLORS['subtle'])
+    nav.pack(fill='x',padx=scale(root,12))
+    foot=tk.Frame(rail,bg=COLORS['subtle'])
+    foot.pack(side='bottom',fill='x',padx=scale(root,20),pady=scale(root,22))
+    label(foot,'轻轻看一眼',9,weight='bold').pack(anchor='w')
+    label(foot,'让单词融入日常。',8,muted=True).pack(anchor='w',pady=6)
+    tk.Frame(shell,bg=COLORS['border'],width=1).pack(side='left',fill='y')
+    main=tk.Frame(shell,bg=COLORS['background'])
+    main.pack(side='left',fill='both',expand=True)
+    header=tk.Frame(main,bg=COLORS['background'],padx=scale(root,28),pady=scale(root,14))
+    header.pack(fill='x')
+    app.breadcrumb=tk.StringVar(value='工作空间  /  仪表盘')
+    label(header,textvariable=app.breadcrumb,size=9,muted=True).pack(side='left')
+    Button(header,text='预览卡片',command=app.preview,variant='outline',compact=True).pack(side='right')
+    badge=label(header,'●  本地模式',8,muted=True)
+    badge.pack(side='right',padx=scale(root,18))
+    tk.Frame(main,bg=COLORS['border'],height=1).pack(fill='x')
+    footer=tk.Frame(main,bg='white',padx=scale(root,28),pady=scale(root,10))
+    footer.pack(side='bottom',fill='x')
+    label(footer,textvariable=app.notice,size=8,muted=True).pack(side='left')
+    app.tabs=ttk.Notebook(main,style='Shell.TNotebook',takefocus=False)
+    app.tabs.pack(fill='both',expand=True)
+    app.pages={}
+    app.nav_buttons={}
+    for name in ('仪表盘','卡片设置','词库导入','单词列表'):
+        page=ScrollPage(app.tabs)
+        app.pages[name]=page
+        app.tabs.add(page,text=name)
+        button=Button(nav,text=name,anchor='w',variant='ghost',command=lambda n=name:app.tabs.select(app.pages[n]))
+        button.pack(fill='x',pady=scale(root,3))
+        app.nav_buttons[name]=button
+
+    def selected(event=None):
+        current=app.tabs.select()
+        for name,page in app.pages.items():
+            active=str(page)==current
+            app.nav_buttons[name].configure(variant='selected' if active else 'ghost')
+            if active:
+                app.breadcrumb.set('工作空间  /  '+name)
+                root.title('词刻 · '+name)
+    app.tabs.bind('<<NotebookTabChanged>>',selected)
+    selected()
+    dashboard=app.pages['仪表盘'].body
+    section(dashboard,'把单词，留在日常里。','不用赶进度，让每一次短暂相遇都有一点收获。')
+    build_selector(app, dashboard)
+    metrics=tk.Frame(dashboard,bg='white')
+    metrics.pack(fill='x')
+    app.metrics=[]
+    hints=('今天与单词的相遇','从第一次打开开始','由你主动标记熟悉','为陌生词多留一点时间')
+    for i,(title,hint) in enumerate(zip(('今日展示','累计展示','已标熟','重点关注'),hints)):
+        surface=Card(metrics,padding=16)
+        surface.grid(row=0,column=i,sticky='nsew',padx=(0,scale(root,10) if i<3 else 0))
+        metrics.columnconfigure(i,weight=1,uniform='metric')
+        label(surface.body,title,9,muted=True).pack(anchor='w')
+        var=tk.StringVar(value='0')
+        app.metrics.append(var)
+        label(surface.body,textvariable=var,size=27,weight='bold').pack(anchor='w',pady=scale(root,9))
+        label(surface.body,hint,8,muted=True,wraplength=scale(root,150)).pack(anchor='w')
+    state=card(dashboard,'展示状态',fill='x',pady=(scale(root,20),0))
+    app.status=tk.StringVar(value='正在准备你的单词卡片…')
+    label(state,textvariable=app.status,size=10,wraplength=scale(root,680)).pack(anchor='w',pady=(scale(root,12),scale(root,18)))
+    controls=tk.Frame(state,bg='white')
+    controls.pack(fill='x')
+    Button(controls,text='手动预览',command=app.preview,variant='primary').pack(side='left',padx=(0,scale(root,8)))
+    app.pause_button=Button(controls,text='暂停',command=app.pause)
+    app.pause_button.pack(side='left',padx=(0,scale(root,8)))
+    Button(controls,text='恢复 / 退出预览',command=app.restore,variant='outline').pack(side='left')
+    Button(controls,text='最小化',command=app.background,variant='ghost').pack(side='right')
+    app.statistics=tk.StringVar()
+    label(state,textvariable=app.statistics,size=9,muted=True,wraplength=scale(root,680)).pack(anchor='w',pady=(scale(root,18),0))
+    lower=tk.Frame(dashboard,bg='white')
+    lower.pack(fill='x',pady=scale(root,20))
+    lower.columnconfigure(0,weight=1,uniform='lower')
+    lower.columnconfigure(1,weight=1,uniform='lower')
+    rhythm=Card(lower)
+    rhythm.grid(row=0,column=0,sticky='nsew',padx=(0,scale(root,10)))
+    label(rhythm.body,'当前节奏',12,'bold').pack(anchor='w')
+    app.rhythm=tk.StringVar()
+    label(rhythm.body,textvariable=app.rhythm,size=10,wraplength=scale(root,290)).pack(anchor='w',pady=scale(root,14))
+    Button(rhythm.body,text='调整卡片设置  →',variant='ghost',command=lambda:app.tabs.select(app.pages['卡片设置']),compact=True).pack(anchor='w')
+    note=Card(lower)
+    note.grid(row=0,column=1,sticky='nsew',padx=(scale(root,10),0))
+    label(note.body,'看见，是积累的开始',12,'bold').pack(anchor='w')
+    label(note.body,'展示次数不代表已经记住。\n熟悉的词可以标熟，陌生的词可以重点关注。',9,muted=True,wraplength=scale(root,290)).pack(anchor='w',pady=scale(root,14))
+    label(dashboard,'Windows 支持空闲展示；macOS / Linux 请使用手动预览。',8,muted=True,wraplength=scale(root,700)).pack(anchor='w')
+    label(dashboard,f'记录位置：{data_path}',8,muted=True,wraplength=scale(root,700)).pack(anchor='w',pady=scale(root,6))
+
+    settings=app.pages['卡片设置'].body
+    section(settings,'卡片设置','把出现的时间和卡片的样子，调成你喜欢的节奏。')
+    app.fields={}
+    groups=[('展示节奏','保存后生效；手动预览不受空闲阈值限制。',[
+        ('threshold','空闲等待','1–3600 秒，默认 60 秒'),('interval','单词轮换','3–3600 秒，默认 120 秒')]),
+        ('外观与位置','拖动浮卡标题也可以调整位置，松开后自动保存。',[
+        ('opacity','不透明度','30–100%，数值越小越透明'),('width','卡片宽度','360–1000 像素'),
+        ('height','卡片高度','240–800 像素'),('x','水平位置 X','从主屏幕左侧起算，单位为像素'),('y','垂直位置 Y','从主屏幕顶部起算，单位为像素')])]
+    for title,description,fields in groups:
+        body=card(settings,title,description,fill='x',pady=(0,scale(root,18)))
+        form=tk.Frame(body,bg='white')
+        form.pack(fill='x')
+        for col in range(2): form.columnconfigure(col,weight=1,uniform=title)
+        for i,(key,title,hint) in enumerate(fields):
+            field=tk.Frame(form,bg='white')
+            field.grid(row=i//2,column=i%2,sticky='ew',padx=(0,scale(root,24) if i%2==0 else 0),pady=(0,scale(root,14)))
+            label(field,title,10).pack(anchor='w',pady=(0,scale(root,6)))
+            var=tk.StringVar(value=str(app.config[key]))
+            app.fields[key]=var
+            Input(field,textvariable=var,width=12).pack(fill='x')
+            label(field,hint,8,muted=True,wraplength=scale(root,270)).pack(anchor='w',pady=(scale(root,5),0))
+    app.threshold,app.interval=app.fields['threshold'],app.fields['interval']
+    settings_page=app.pages['卡片设置']
+    actions=tk.Frame(settings_page,bg='white',padx=scale(root,28),pady=scale(root,14))
+    actions.pack(side='bottom',fill='x',before=settings_page.canvas)
+    Button(actions,text='保存设置',command=app.save,variant='primary').pack(side='left',padx=(0,scale(root,8)))
+    Button(actions,text='预览卡片',command=app.preview).pack(side='left')
+    label(settings,'卡片会限制在主屏幕内，避免移动到看不见的位置。',8,muted=True).pack(anchor='w',pady=(0,scale(root,18)))
+
+    build_library_page(app, app.pages['词库导入'].body)
+
+    listing=app.pages['单词列表'].body
+    section(listing,'你的单词，慢慢熟悉。','查看、搜索和整理词汇；标熟与重点关注都可以随时调整。')
+    surface=Card(listing,padding=16)
+    surface.pack(fill='both',expand=True)
+    library_row=tk.Frame(surface.body,bg='white')
+    library_row.pack(fill='x',pady=(0,scale(root,14)))
+    label(library_row,'查看词库',9,muted=True).pack(side='left',padx=(0,12))
+    app.list_library_choice=tk.StringVar(value=app.current_library_name())
+    app.list_library_menu=ttk.Combobox(library_row,textvariable=app.list_library_choice,
+        values=[lib.name for lib in app.available_libraries],state='readonly',width=24)
+    app.list_library_menu.pack(side='left')
+    app.list_library_menu.bind('<<ComboboxSelected>>',app.select_list_library)
+    label(library_row,'只切换列表，不改变正在背诵的词库。',8,muted=True).pack(side='left',padx=12)
+    toolbar=tk.Frame(surface.body,bg='white')
+    toolbar.pack(fill='x',pady=(0,scale(root,16)))
+    app.filter=tk.StringVar(value='全部')
+    menu=ttk.Combobox(toolbar,textvariable=app.filter,values=['全部','待展示','已标熟','重点关注'],state='readonly',width=10,takefocus=True)
+    menu.pack(side='left')
+    menu.bind('<<ComboboxSelected>>',lambda e:app.refresh_list())
+    app.search=tk.StringVar()
+    search=Input(toolbar,textvariable=app.search,width=15)
+    search.pack(side='left',fill='x',expand=True,padx=scale(root,8))
+    search.entry.bind('<Return>',lambda e:app.refresh_list())
+    Button(toolbar,text='搜索',command=app.refresh_list).pack(side='left')
+    table=tk.Frame(surface.body,bg='white',highlightbackground=COLORS['border'],highlightthickness=1)
+    table.pack(fill='both',expand=True)
+    app.tree=ttk.Treeview(table,columns=('word','pos','meaning','state'),show='headings',selectmode='extended',height=8)
+    for key,title,width in [('word','英文',140),('pos','词性',65),('meaning','中文释义',260),('state','状态',125)]:
+        app.tree.heading(key,text=title,anchor='w')
+        app.tree.column(key,width=scale(root,width),minwidth=scale(root,55),anchor='w',stretch=key in ('word','meaning'))
+    scroll=ttk.Scrollbar(table,orient='vertical',command=app.tree.yview)
+    scroll.pack(side='right',fill='y')
+    horizontal=ttk.Scrollbar(table,orient='horizontal',command=app.tree.xview)
+    horizontal.pack(side='bottom',fill='x')
+    app.tree.configure(yscrollcommand=scroll.set,xscrollcommand=horizontal.set)
+    app.tree.tag_configure('alternate',background=COLORS['subtle'])
+    app.tree.pack(fill='both',expand=True)
+    app.list_summary=tk.StringVar()
+    label(surface.body,textvariable=app.list_summary,size=8,muted=True).pack(anchor='w',pady=scale(root,12))
+    actions=tk.Frame(surface.body,bg='white')
+    actions.pack(fill='x')
+    app.list_buttons=[]
+    for i,(title,field,value) in enumerate([('标熟','mastered',1),('撤销标熟','mastered',0),('重点关注','priority',1),('取消关注','priority',0)]):
+        button=Button(actions,text=title,command=lambda f=field,v=value:app.mark_selected(f,v),variant='primary' if i==0 else 'outline',compact=True)
+        button.pack(side='left',padx=(0,scale(root,6)))
+        app.list_buttons.append(button)
+    selection_row=tk.Frame(surface.body,bg='white')
+    selection_row.pack(fill='x',pady=(scale(root,12),0))
+    Button(selection_row,text='全选搜索结果',compact=True,command=app.select_all_visible).pack(side='left')
+    app.delete_button=Button(selection_row,text='删除选中',compact=True,variant='destructive',command=app.delete_selected)
+    app.delete_button.pack(side='right')
+    label(surface.body,'按住 Ctrl 或 Shift 可多选，删除前会再次确认。',8,muted=True).pack(anchor='w',pady=(8,0))
+    app.tree.bind('<<TreeviewSelect>>',app.selection_changed)
+    app.tree.bind('<Control-a>',app.select_all_visible)
+    app.tree.bind('<Delete>',app.delete_selected)
+
+
+def build_floating(app):
+    panel=tk.Frame(app.card,bg='white',highlightbackground=COLORS['border'],highlightthickness=1,padx=14,pady=12)
+    panel.pack(fill='both',expand=True)
+    header=tk.Frame(panel,bg='white')
+    header.pack(fill='x',pady=(0,6))
+    Button(header,text='×',command=app.close_card,variant='ghost',compact=True,takefocus=False,pixel=True,width=24).pack(side='right')
+    title=label(header,'词刻  /  拖动以移动',8,muted=True,cursor='fleur')
+    title.configure(font=(FONT,-11))
+    title.pack(side='left',fill='x',expand=True)
+    title.bind('<ButtonPress-1>',app.drag_start)
+    title.bind('<B1-Motion>',app.drag_move)
+    title.bind('<ButtonRelease-1>',app.drag_end)
+    footer=tk.Frame(panel,bg='white')
+    footer.pack(side='bottom',fill='x',pady=(8,0))
+    tk.Frame(footer,bg=COLORS['border'],height=1).pack(fill='x',pady=(0,8))
+    app.priority_button=Button(footer,text='重点关注',command=lambda:app.mark_current('priority'),compact=True,takefocus=False,pixel=True)
+    app.priority_button.pack(side='left')
+    Button(footer,text='标熟',command=lambda:app.mark_current('mastered'),variant='primary',compact=True,takefocus=False,pixel=True).pack(side='left',padx=5)
+    Button(footer,text='跳过',command=app.show_word,variant='ghost',compact=True,takefocus=False,pixel=True).pack(side='right')
+    Button(footer,text='暂停',command=app.pause,variant='ghost',compact=True,takefocus=False,pixel=True).pack(side='right')
+    app.word_label=label(panel,size=23,weight='bold',wraplength=330)
+    app.word_label.configure(font=(FONT,-36,'bold'))
+    app.word_label.pack(anchor='w')
+    app.pos_label=label(panel,size=9,muted=True)
+    app.pos_label.configure(font=(FONT,-12))
+    app.pos_label.pack(anchor='w',pady=(2,6))
+    app.meaning_label=tk.Text(panel,height=2,wrap='word',font=(FONT,-14),relief='flat',bd=0,
+                              bg='white',fg=COLORS['foreground'],selectbackground=COLORS['secondary'],
+                              selectforeground=COLORS['foreground'],takefocus=False,highlightthickness=0)
+    app.meaning_label.pack(fill='both',expand=True)

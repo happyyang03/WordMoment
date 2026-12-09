@@ -10,3 +10,7 @@ dist/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# User-owned vocabulary files must survive application updates.
+词库/*
+!词库/README.md

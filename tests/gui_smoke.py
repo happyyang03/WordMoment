@@ -6,13 +6,18 @@ import tkinter as tk
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from wordmoment.app import App, Store, enable_dpi_awareness
 from unittest.mock import patch
+from wordmoment.vocabulary import LibraryManager, tsv_bytes, atomic_write
 
 with tempfile.TemporaryDirectory() as folder:
     store = Store(Path(folder) / 'test.sqlite3')
     store.add([('hello', 'int.', '你好'), ('calm', 'adj.', '平静的')])
     enable_dpi_awareness()
     root = tk.Tk()
-    app = App(root, store)
+    seed=Path(folder)/'seed.tsv'
+    seed.write_bytes(tsv_bytes([tuple(w[1:4]) for w in store.words()]))
+    manager=LibraryManager(Path(folder)/'词库',seed)
+    app = App(root, store,manager)
+    root.after_cancel(app.timer_id)
     root.update()
     assert root.title() == '词刻 · 仪表盘'
     assert len(app.tabs.tabs()) == 4
@@ -98,6 +103,8 @@ with tempfile.TemporaryDirectory() as folder:
         from PIL import ImageGrab
         from wordmoment.app import ROOT, parse_words
         store.add(parse_words((ROOT/'data/default.tsv').read_text(encoding='utf-8'),'\t'))
+        atomic_write(manager.get('default').path,tsv_bytes([tuple(w[1:4]) for w in store.words()]))
+        manager.synchronize(store)
         app.refresh()
         assert len(app.tree.get_children())==7704
         app.tabs.select(app.pages['仪表盘'])
