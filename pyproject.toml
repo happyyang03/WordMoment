@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wordmoment"
 version = "0.3.0"
-description = "词刻：低打扰的桌面单词卡片"
+description = "词刻：随时开关的桌面单词卡片"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}

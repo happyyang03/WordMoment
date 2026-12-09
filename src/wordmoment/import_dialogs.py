@@ -2,7 +2,7 @@
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
-from .ui import Button, Input, label, scale, FONT, COLORS
+from .ui import Button, Input, label, scale, FONT, COLORS, app_font
 from .vocabulary import valid_name
 
 
@@ -15,7 +15,8 @@ class Dialog(tk.Toplevel):
         self.title(title)
         self.transient(parent or app.root)
         self.configure(bg='white')
-        w,h=min(scale(self,width),self.winfo_screenwidth()-80),min(scale(self,height),self.winfo_screenheight()-100)
+        growth=max(1,getattr(app.root,'ui_font_size',10)/10)
+        w,h=min(scale(self,width*growth),self.winfo_screenwidth()-80),min(scale(self,height*growth),self.winfo_screenheight()-100)
         anchor=parent or app.root
         x=max(0,min(self.winfo_screenwidth()-w,anchor.winfo_rootx()+(anchor.winfo_width()-w)//2))
         y=max(0,min(self.winfo_screenheight()-h,anchor.winfo_rooty()+(anchor.winfo_height()-h)//2))
@@ -90,7 +91,7 @@ class ImportDialog(Dialog):
         details='\n'.join(lines)
         area=tk.Frame(self.body,bg=COLORS['subtle'],highlightbackground=COLORS['border'],highlightthickness=1)
         area.pack(fill='both',expand=True)
-        self.details=tk.Text(area,height=9,wrap='word',font=(FONT,9),bg=COLORS['subtle'],fg=COLORS['foreground'],bd=0,padx=12,pady=12,highlightthickness=0)
+        self.details=tk.Text(area,height=9,wrap='word',font=app_font(self,9),bg=COLORS['subtle'],fg=COLORS['foreground'],bd=0,padx=12,pady=12,highlightthickness=0)
         scroll=ttk.Scrollbar(area,orient='vertical',command=self.details.yview)
         scroll.pack(side='right',fill='y')
         self.details.configure(yscrollcommand=scroll.set)

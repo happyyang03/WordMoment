@@ -22,11 +22,11 @@ def run():
             assert len(app.entries)==2
             assert app.tree['columns']==('select','word','meaning','state')
             assert not hasattr(app,'pos_label')
-            app.preview();root.update()
+            app.set_card_enabled(True);root.update()
             assert app.card.winfo_viewable()
             assert app.meaning_label.get('1.0','end').strip()
-            app.pause();root.update();assert not app.card.winfo_viewable()
-            app.restore()
+            app.set_card_enabled(False);root.update();assert not app.card.winfo_viewable()
+            app.set_card_enabled(True)
             app.new_library_button.invoke();root.update()
             app.new_library_dialog.name.set('两列自定义')
             app.new_library_dialog.create_button.invoke()
@@ -39,7 +39,7 @@ def run():
             app.multi_select.set(True)
             app.search.set('sample');app.refresh_list();app.select_all_visible();root.update()
             assert '\nvt. 示范' in app.list_meaning.get('1.0','end')
-            app.library_choice.set(lib.name);app.select_library();app.preview();root.update()
+            app.library_choice.set(lib.name);app.select_library();app.set_card_enabled(True);root.update()
             assert app.word_label.cget('text')=='sample'
             assert app.meaning_label.get('1.0','end').strip()=='n. 示例\nvt. 示范\nadj. 示例的'
             app.mark_current('priority');assert store.state('sample')[1]

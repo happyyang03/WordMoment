@@ -13,13 +13,19 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from .views import build_ui, build_floating
-from .ui import COLORS, THEMES, ThemeSwatch, set_theme, repaint_theme, load_custom_themes, normalize_color
+from .ui import FONT, apply_ui_font_size, COLORS, THEMES, ThemeSwatch, set_theme, repaint_theme, load_custom_themes, normalize_color
 from .vocabulary import LibraryManager
 from .import_dialogs import NewLibraryDialog, ImportDialog, DeleteDialog
 
 APP_NAME = '词刻'
 APP_ID = 'WordMoment'
 ROOT = Path(__file__).resolve().parent
+
+
+def default_card_config(root):
+    return {'ui_font_size':10,'word_font_size':36,'meaning_font_size':14,
+            'interval':120,'opacity':92,'width':420,'height':300,
+            'x':max(0,root.winfo_screenwidth()-450),'y':max(0,root.winfo_screenheight()-380)}
 
 
 def enable_dpi_awareness():
@@ -74,7 +80,7 @@ class Store:
     def __init__(self, path):
         self.path = Path(path)
         self.db = sqlite3.connect(path)
-        self.db.create_function('casefold', 1, lambda text: text.casefold(), deterministic=True)
+        self.db.create_function('casefold', 1, lambda text: str(text).strip().casefold() if text is not None else None, deterministic=True)
         # One-time deletion of the old three-column index; keep historical exposure counts.
         columns={row[1] for row in self.db.execute('PRAGMA table_info(words)')}
         if 'pos' in columns:
@@ -90,12 +96,14 @@ class Store:
                 key TEXT UNIQUE);
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY, word_id INTEGER, day TEXT, at TEXT);
+            CREATE INDEX IF NOT EXISTS events_word_id ON events(word_id);
             CREATE TABLE IF NOT EXISTS word_state (
                 english TEXT PRIMARY KEY, mastered INTEGER DEFAULT 0, priority INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS library_members (
                 library_id TEXT, word_id INTEGER, PRIMARY KEY(library_id,word_id));
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         ''')
+        self.event_columns={row[1] for row in self.db.execute('PRAGMA table_info(events)')}
 
     def add(self, rows):
         before = self.db.total_changes
@@ -151,40 +159,46 @@ class Store:
 
     def choose(self, last_id=None, library_id=None):
         words = self.candidates(last_id, library_id)
-        return random.choices(words, weights=[3 if w[4] else 1 for w in words], k=1)[0] if words else None
+        if not words:return None
+        where="e.kind='display'" if 'kind' in self.event_columns else '1'
+        if 'english' in self.event_columns:
+            shown=dict(self.db.execute(f'SELECT COALESCE(e.english,casefold(w.english)),COUNT(*) FROM events e LEFT JOIN words w ON w.id=e.word_id WHERE {where} GROUP BY 1'))
+            counts=[shown.get(w[1].casefold(),0) for w in words]
+        else:
+            shown=dict(self.db.execute(f'SELECT e.word_id,COUNT(*) FROM events e WHERE {where} GROUP BY e.word_id'))
+            counts=[shown.get(w[0],0) for w in words]
+        weights=[(3 if w[4] else 1)/(1+count) for w,count in zip(words,counts)]
+        return random.choices(words,weights=weights,k=1)[0]
 
     def record(self, word_id):
+        fields=['word_id','day','at']
+        values=[word_id,time.strftime('%Y-%m-%d'),time.strftime('%Y-%m-%d %H:%M:%S')]
+        if 'english' in self.event_columns:
+            row=self.db.execute('SELECT english FROM words WHERE id=?',(word_id,)).fetchone()
+            if row is None:return
+            fields.append('english');values.append(row[0].strip().casefold())
+        if 'kind' in self.event_columns:fields.append('kind');values.append('display')
         with self.db:
-            self.db.execute('INSERT INTO events(word_id,day,at) VALUES(?,?,?)',
-                            (word_id, time.strftime('%Y-%m-%d'), time.strftime('%Y-%m-%d %H:%M:%S')))
+            self.db.execute('INSERT INTO events('+','.join(fields)+') VALUES('+','.join('?' for _ in fields)+')',values)
 
     def stats(self):
-        total, unique = self.db.execute('SELECT COUNT(*),COUNT(DISTINCT word_id) FROM events').fetchone()
-        today, today_unique = self.db.execute('SELECT COUNT(*),COUNT(DISTINCT word_id) FROM events WHERE day=?',
-                                             (time.strftime('%Y-%m-%d'),)).fetchone()
-        return today, today_unique, total, unique
+        where="kind='display'" if 'kind' in self.event_columns else '1'
+        identity="COALESCE(english,(SELECT casefold(w.english) FROM words w WHERE w.id=events.word_id),'legacy:' || word_id)" if 'english' in self.event_columns else 'word_id'
+        total,unique=self.db.execute(f'SELECT COUNT(*),COUNT(DISTINCT {identity}) FROM events WHERE {where}').fetchone()
+        today,today_unique=self.db.execute(f'SELECT COUNT(*),COUNT(DISTINCT {identity}) FROM events WHERE {where} AND day=?',(time.strftime('%Y-%m-%d'),)).fetchone()
+        return today,today_unique,total,unique
 
     def get(self, key, default):
         row = self.db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
         return json.loads(row[0]) if row else default
 
     def set(self, key, value):
+        self.set_many({key:value})
+
+    def set_many(self,values):
         with self.db:
-            self.db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)', (key, json.dumps(value)))
-
-
-def idle_seconds():
-    if sys.platform != 'win32':
-        return None
-    class LASTINPUTINFO(ctypes.Structure):
-        _fields_ = [('cbSize', ctypes.c_uint), ('dwTime', ctypes.c_uint32)]
-    info = LASTINPUTINFO()
-    info.cbSize = ctypes.sizeof(info)
-    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
-        return None
-    # Both values are unsigned 32-bit ticks, including the wrap at ~49.7 days.
-    tick = ctypes.windll.kernel32.GetTickCount() & 0xffffffff
-    return ((tick - info.dwTime) & 0xffffffff) / 1000
+            self.db.executemany('INSERT OR REPLACE INTO settings VALUES(?,?)',
+                                [(key,json.dumps(value)) for key,value in values.items()])
 
 
 class App:
@@ -201,9 +215,7 @@ class App:
         self.list_library = self.active_library
         self.pending_import = None
         self.dialogs = []
-        self.paused = False
-        self.closed = False
-        self.manual = False
+        self.card_enabled = bool(store.get('card_enabled',False))
         self.card = None
         self.last_id = None
         self.next_at = 0
@@ -216,10 +228,11 @@ class App:
         if not store.get('rotation_v2', False):
             store.set('interval', 120)
             store.set('rotation_v2', True)
-        defaults = {'threshold': 60, 'interval': 120, 'opacity': 92, 'width': 420, 'height': 300,
-                    'x': max(0, root.winfo_screenwidth()-450), 'y': max(0, root.winfo_screenheight()-380)}
+        defaults = default_card_config(root)
         self.config = {key: int(store.get(key, value)) for key, value in defaults.items()}
-        self.idle_limit, self.period = self.config['threshold'], self.config['interval']
+        root.ui_font_size=max(8,min(14,self.config['ui_font_size']))
+        self.config['ui_font_size']=root.ui_font_size
+        self.period = self.config['interval']
         load_custom_themes(store.get('custom_themes',[]))
         self.theme_id=set_theme(store.get('theme','black'))
         self.list_rows={}
@@ -265,9 +278,10 @@ class App:
         for var, value in zip(self.metrics, (a, c, mastered, priority)):
             var.set(str(value))
         self.statistics.set(f'今日接触 {b} 个不同词条  ·  累计接触 {d} 个  ·  当前词库 {len(rows)} 条')
-        self.count.set(f'当前展示：{self.current_library_name()} · {len(rows)} 条词汇\n词库目录：{self.libraries.root}')
-        self.rhythm.set(f'空闲 {self.idle_limit} 秒后出现\n每 {self.period} 秒更换一个单词')
+        self.count.set(f'当前展示：{self.current_library_name()} · {len(rows)} 条词汇')
+        self.rhythm.set(f'每 {self.period} 秒自动换词\n也可以随时点击“下一词”')
         self.refresh_list()
+        self.update_display_controls()
 
     def change_theme(self, name):
         previous=dict(COLORS)
@@ -322,7 +336,7 @@ class App:
     def save(self):
         try:
             values = {k: int(v.get()) for k,v in self.fields.items()}
-            bounds = {'threshold': (1,3600), 'interval': (3,3600), 'opacity': (30,100),
+            bounds = {'ui_font_size':(8,14),'word_font_size':(18,56),'meaning_font_size':(12,28),'interval': (3,3600), 'opacity': (30,100),
                       'width': (360,1000), 'height': (240,800), 'x': (0,100000), 'y': (0,100000)}
             if any(not bounds[k][0] <= v <= bounds[k][1] for k,v in values.items()):
                 raise ValueError()
@@ -334,11 +348,25 @@ class App:
         for k,v in self.config.items():
             self.store.set(k,v)
             self.fields[k].set(str(v))
-        self.idle_limit, self.period = values['threshold'], values['interval']
+        apply_ui_font_size(self.root,values['ui_font_size'])
+        self.period = values['interval']
         self.next_at = time.monotonic() + self.period
         self.apply_geometry()
-        self.rhythm.set(f'空闲 {self.idle_limit} 秒后出现\n每 {self.period} 秒更换一个单词')
-        self.notify('设置已保存，可点击预览查看。')
+        self.rhythm.set(f'每 {self.period} 秒自动换词\n也可以随时点击“下一词”')
+        self.notify('设置已保存。')
+
+    def reset_settings(self):
+        self.config=default_card_config(self.root)
+        self.clamp_geometry()
+        self.store.set_many({**self.config,'theme':'black'})
+        for key,value in self.config.items():self.fields[key].set(str(value))
+        apply_ui_font_size(self.root,self.config['ui_font_size'])
+        self.period=self.config['interval']
+        self.next_at=time.monotonic()+self.period
+        self.change_theme('black')
+        self.apply_geometry()
+        self.rhythm.set(f'每 {self.period} 秒自动换词\n也可以随时点击“下一词”')
+        self.notify('已恢复默认主题和参数，词库与学习记录保留。')
 
     def clamp_geometry(self):
         c = self.config
@@ -359,7 +387,8 @@ class App:
             c = self.config
             self.card.geometry(f"{c['width']}x{c['height']}+{c['x']}+{c['y']}")
             self.card.attributes('-alpha', c['opacity']/100)
-            self.word_label.configure(wraplength=c['width']-40)
+            self.word_label.configure(wraplength=c['width']-40,font=(FONT,-c['word_font_size'],'bold'))
+            self.meaning_label.configure(font=(FONT,-c['meaning_font_size']))
 
     def drag_start(self, event):
         self.drag = (event.x_root, event.y_root, self.config['x'], self.config['y'])
@@ -393,23 +422,34 @@ class App:
             value = 1 if field == 'mastered' else not self.store.state(english)[1]
             self.mark_word(self.last_id, field, value)
 
-    def pause(self):
-        self.paused = not self.paused
-        self.pause_button.configure(text='继续' if self.paused else '暂停')
-        if self.paused:
+    def update_display_controls(self):
+        self.display_enabled.set(self.card_enabled)
+        for toggle in (self.header_toggle,self.settings_toggle):
+            toggle.configure(text='隐藏卡片' if self.card_enabled else '显示卡片')
+        if not self.card_enabled:
+            self.status.set('卡片已关闭，打开“展示单词卡片”即可开始。')
+        elif not self.can_display:
+            self.status.set('词库为空，请先添加单词。' if not self.library_size else '当前词库已全部标熟，可换一本词库或撤销标熟。')
+        elif self.card and self.card.winfo_viewable():
+            self.status.set('卡片展示中 · 自动轮换，也可手动切换下一词。')
+        else:
+            self.status.set('卡片已开启，正在准备展示…')
+
+    def set_card_enabled(self,enabled):
+        self.card_enabled=bool(enabled)
+        self.store.set('card_enabled',self.card_enabled)
+        self.update_display_controls()
+        if self.card_enabled:
+            self.show_word()
+        else:
             self.hide()
-        self.next_at = 0
+        self.notify('已开启单词卡片。' if self.card_enabled else '已关闭单词卡片。')
 
-    def restore(self):
-        self.closed = self.manual = self.paused = False
-        self.pause_button.configure(text='暂停')
-        self.hide()
-        self.next_at = 0
+    def toggle_card(self):
+        self.set_card_enabled(not self.card_enabled)
 
-    def preview(self):
-        self.restore()
-        self.manual = True
-        self.show_word()
+    def next_word(self):
+        if self.card_enabled:self.show_word()
 
     def background(self):
         self.root.iconify()
@@ -419,11 +459,10 @@ class App:
             self.card.withdraw()
 
     def close_card(self):
-        self.closed = True
-        self.hide()
+        self.set_card_enabled(False)
 
     def show_word(self):
-        if self.paused or self.closed:
+        if not self.card_enabled or self.dialogs:
             return
         word = self.store.choose(self.last_id, self.active_library)
         if word is None:
@@ -464,34 +503,11 @@ class App:
         self.refresh()
 
     def tick(self):
-        if self.dialogs:
-            self.timer_id = self.root.after(500, self.tick)
-            return
-        idle = idle_seconds()
-        hovering = False
-        if self.card and self.card.winfo_viewable():
-            px, py = self.root.winfo_pointerxy()
-            hovering = (self.card.winfo_rootx() <= px < self.card.winfo_rootx()+self.card.winfo_width()
-                        and self.card.winfo_rooty() <= py < self.card.winfo_rooty()+self.card.winfo_height())
-        if self.paused or self.closed:
-            self.status.set('已暂停' if self.paused else '浮卡已关闭，可点击恢复。')
-        elif not self.can_display:
-            self.hide()
-            self.status.set('这个词库还没有单词，可单个添加或批量导入。' if not self.library_size else '当前词库已全部标熟，可在单词列表撤销标记。')
-        elif self.manual:
-            self.status.set('手动预览中：持续展示；可暂停或退出预览。')
-            if time.monotonic() >= self.next_at:
-                self.show_word()
-        elif idle is None:
-            self.hide()
-            self.status.set('全局空闲检测不可用：请使用手动预览。')
-        elif idle < self.idle_limit and not hovering:
-            self.hide()
-            self.next_at = 0
-            self.status.set(f'等待空闲：{int(idle)} / {self.idle_limit} 秒')
-        else:
-            self.status.set('空闲展示中，键鼠活动后自动隐藏。')
-            if time.monotonic() >= self.next_at:
+        if not self.dialogs:
+            self.update_display_controls()
+            if not self.card_enabled or not self.can_display:
+                self.hide()
+            elif time.monotonic() >= self.next_at or not self.card or not self.card.winfo_viewable():
                 self.show_word()
         self.timer_id = self.root.after(500, self.tick)
 

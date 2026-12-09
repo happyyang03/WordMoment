@@ -75,6 +75,28 @@ def set_theme(name):
 FONT = 'Microsoft YaHei UI' if sys.platform == 'win32' else ('PingFang SC' if sys.platform == 'darwin' else 'Noto Sans CJK SC')
 
 
+def app_font(widget,size=10,weight='normal'):
+    """Shared named fonts update existing and future UI widgets without rebuilding."""
+    root=widget._root()
+    if not hasattr(root,'ui_fonts'):root.ui_fonts={}
+    key=(size,weight)
+    if key not in root.ui_fonts:
+        root.ui_fonts[key]=tkfont.Font(root=root,family=FONT,
+            size=max(6,round(size*getattr(root,'ui_font_size',10)/10)),weight=weight)
+    return root.ui_fonts[key]
+
+
+def apply_ui_font_size(root,size):
+    root.ui_font_size=size
+    for (base,weight),font in getattr(root,'ui_fonts',{}).items():
+        font.configure(size=max(6,round(base*size/10)))
+    ttk.Style(root).configure('Treeview',rowheight=max(scale(root,42),app_font(root).metrics('linespace')+scale(root,18)))
+    def visit(widget):
+        if isinstance(widget,Button):widget._measure();widget.draw()
+        for child in widget.winfo_children():visit(child)
+    visit(root)
+
+
 def scale(widget, value):
     return max(1, round(value * float(widget.tk.call('tk', 'scaling')) / (96 / 72)))
 
@@ -96,7 +118,7 @@ def themed(widget,**roles):
 
 
 def label(parent, text='', size=10, weight='normal', muted=False, **kwargs):
-    return tk.Label(parent, text=text, font=(FONT,size,weight),
+    return tk.Label(parent, text=text, font=app_font(parent,size,weight),
                     bg=parent.cget('bg'), fg=COLORS['muted' if muted else 'foreground'],
                     anchor='w', justify='left', **kwargs)
 
@@ -112,7 +134,7 @@ class Button(tk.Canvas):
         cursor = kwargs.pop('cursor', 'hand2')
         super().__init__(parent, bg=parent.cget('bg'), highlightthickness=0,
                          bd=0, takefocus=takefocus, cursor=cursor, **kwargs)
-        self.font = tkfont.Font(family=FONT, size=-12 if pixel else (9 if compact else 10))
+        self.font = tkfont.Font(root=self._root(),family=FONT,size=-12) if pixel else app_font(parent,9 if compact else 10)
         self._measure()
         self.bind('<Configure>', lambda e: self.draw())
         self.bind('<Enter>', lambda e: self._hover(True))
@@ -127,7 +149,7 @@ class Button(tk.Canvas):
     def _measure(self):
         pixels = (lambda value: value) if self.pixel else (lambda value: scale(self,value))
         self.configure(width=pixels(self.fixed_width) if self.fixed_width else self.font.measure(self.text)+pixels(16 if self.compact else 28),
-                       height=pixels(30 if self.compact else 38))
+                       height=max(pixels(30 if self.compact else 38),self.font.metrics('linespace')+pixels(10 if self.compact else 14)))
 
     def configure(self, cnf=None, **kwargs):
         if cnf:
@@ -206,6 +228,37 @@ class Button(tk.Canvas):
                          anchor='w' if self.anchor=='w' else 'center',text=self.text,fill=fg,font=self.font)
 
 
+class Switch(Button):
+    """Theme-aware pill switch; click, Space and Enter share one state change."""
+    def __init__(self,parent,variable,command=None):
+        self.variable,self.onchange=variable,command
+        super().__init__(parent,width=64)
+        self.variable.trace_add('write',lambda *args:self.draw() if self.winfo_exists() else None)
+
+    def invoke(self):
+        if not self.disabled:
+            self.variable.set(not self.variable.get())
+            if self.onchange:self.onchange()
+        return 'break'
+
+    def draw(self):
+        self.delete('all')
+        w,h=self.winfo_width(),self.winfo_height()
+        if w<2 or h<2:return
+        active=self.variable.get()
+        pad=scale(self,5);diameter=h-2*pad
+        color=COLORS['selection'] if active else '#d4d4d8'
+        if self.disabled:color=COLORS['border']
+        if self.hover and not self.disabled:color=blend(color,.08,'#000000')
+        if self.focused:
+            rounded(self,1,1,w-1,h-1,h/2,fill=self.cget('bg'),outline=COLORS['ring'],width=2)
+        rounded(self,pad,pad,w-pad,h-pad,diameter/2,fill=color,outline=color,tags='track')
+        x=w-pad-diameter if active else pad
+        inset=scale(self,2)
+        self.create_oval(x+inset,pad+inset,x+diameter-inset,h-pad-inset,
+                         fill='#ffffff',outline='#ffffff',tags='thumb')
+
+
 class Card(tk.Canvas):
     def __init__(self,parent,padding=20,**kwargs):
         super().__init__(parent,bg=parent.cget('bg'),highlightthickness=0,bd=0,width=100,height=100,**kwargs)
@@ -233,7 +286,7 @@ class Card(tk.Canvas):
 class Input(tk.Frame):
     def __init__(self,parent,textvariable=None,width=20):
         super().__init__(parent,bg=COLORS['background'],highlightbackground=COLORS['border'],highlightcolor=COLORS['ring'],highlightthickness=1,bd=0)
-        self.entry=tk.Entry(self,textvariable=textvariable,width=width,font=(FONT,10),relief='flat',bd=0,
+        self.entry=tk.Entry(self,textvariable=textvariable,width=width,font=app_font(parent,10),relief='flat',bd=0,
                             bg=COLORS['background'],fg=COLORS['foreground'],insertbackground=COLORS['foreground'],
                             selectbackground=COLORS['primary'],selectforeground=COLORS['primary_fg'])
         self.entry.pack(fill='both',expand=True,padx=scale(self,10),pady=scale(self,8))
@@ -277,30 +330,30 @@ class ScrollPage(tk.Frame):
 
 def install_theme(root):
     root.configure(bg=COLORS['background'])
-    root.option_add('*Font',(FONT,10))
+    root.option_add('*Font',app_font(root,10))
     root.option_add('*TCombobox*Listbox.background',COLORS['background'])
     root.option_add('*TCombobox*Listbox.foreground',COLORS['foreground'])
     root.option_add('*TCombobox*Listbox.selectBackground',COLORS['secondary'])
     root.option_add('*TCombobox*Listbox.selectForeground',COLORS['foreground'])
     style=ttk.Style(root)
     style.theme_use('clam')
-    style.configure('.',font=(FONT,10),background=COLORS['background'],foreground=COLORS['foreground'])
+    style.configure('.',font=app_font(root,10),background=COLORS['background'],foreground=COLORS['foreground'])
     style.configure('TFrame',background=COLORS['background'])
     style.configure('TLabel',background=COLORS['background'],foreground=COLORS['foreground'])
     style.configure('Shell.TNotebook',background=COLORS['background'],borderwidth=0,tabmargins=0,lightcolor='white',darkcolor='white',bordercolor='white')
     style.layout('Shell.TNotebook.Tab',[])
     style.configure('Treeview',background='white',fieldbackground='white',foreground=COLORS['foreground'],
-                    rowheight=scale(root,42),borderwidth=0,lightcolor='white',darkcolor='white',font=(FONT,10))
+                    rowheight=max(scale(root,42),app_font(root).metrics('linespace')+scale(root,18)),borderwidth=0,lightcolor='white',darkcolor='white',font=app_font(root,10))
     style.map('Treeview',background=[('selected',COLORS['selection'])],foreground=[('selected',COLORS['selection_fg'])])
     style.configure('Treeview.Heading',background=COLORS['subtle'],foreground=COLORS['muted'],
-                    font=(FONT,9),padding=(12,12),relief='flat',borderwidth=0)
+                    font=app_font(root,9),padding=(12,12),relief='flat',borderwidth=0)
     style.map('Treeview.Heading',background=[('active',COLORS['secondary'])])
     style.configure('TCombobox',fieldbackground='white',background='white',bordercolor=COLORS['border'],
                     lightcolor=COLORS['border'],darkcolor=COLORS['border'],arrowsize=scale(root,12),padding=8)
     style.map('TCombobox',fieldbackground=[('readonly','white')],foreground=[('readonly',COLORS['foreground'])],
               selectbackground=[('readonly','white')],selectforeground=[('readonly',COLORS['foreground'])],
               bordercolor=[('focus',COLORS['foreground'])])
-    style.configure('TCheckbutton',background='white',foreground=COLORS['foreground'],font=(FONT,10),padding=4)
+    style.configure('TCheckbutton',background='white',foreground=COLORS['foreground'],font=app_font(root,10),padding=4)
     style.map('TCheckbutton',background=[('active','white')],indicatorbackground=[('selected',COLORS['primary'])])
     style.configure('TSeparator',background=COLORS['border'])
     style.configure('Vertical.TScrollbar',background=COLORS['border'],troughcolor='white',

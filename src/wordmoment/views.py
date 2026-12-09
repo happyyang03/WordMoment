@@ -1,7 +1,7 @@
 """Desktop views built from the shared neutral component set."""
 import tkinter as tk
 from tkinter import ttk
-from .ui import Button, Card, Input, ScrollPage, COLORS, FONT, label, scale, install_theme, ThemeSwatch, THEMES, Logo, themed
+from .ui import Button, Card, Input, ScrollPage, COLORS, FONT, label, scale, install_theme, ThemeSwatch, THEMES, Logo, themed, Switch, app_font
 from .selection import WordSelection
 from .library_views import build_selector, build_library_page
 
@@ -58,8 +58,8 @@ def build_ui(app, data_path):
     app.breadcrumb=tk.StringVar(value='工作空间  /  仪表盘')
     app.header_title=themed(label(header,textvariable=app.breadcrumb,size=10,weight='bold'),background='header',foreground='header_fg')
     app.header_title.pack(side='left')
-    app.header_preview=themed(Button(header,text='预览卡片',command=app.preview,variant='header',compact=True),background='header')
-    app.header_preview.pack(side='right')
+    app.header_toggle=themed(Button(header,text='显示卡片',command=app.toggle_card,variant='header',compact=True),background='header')
+    app.header_toggle.pack(side='right')
     badge=themed(label(header,'●  本地模式',8),background='header',foreground='header_muted')
     badge.pack(side='right',padx=scale(root,18))
     tk.Frame(main,bg=COLORS['border'],height=1).pack(fill='x')
@@ -90,7 +90,7 @@ def build_ui(app, data_path):
     app.tabs.bind('<<NotebookTabChanged>>',selected)
     selected()
     dashboard=app.pages['仪表盘'].body
-    section(dashboard,'把单词，留在日常里。','不用赶进度，让每一次短暂相遇都有一点收获。')
+    section(dashboard,'把单词，留在日常里。','打开卡片，让单词陪伴日常；想换一个，就点下一词。')
     build_selector(app, dashboard)
     metrics=themed(tk.Frame(dashboard),background='workspace')
     metrics.pack(fill='x')
@@ -110,10 +110,15 @@ def build_ui(app, data_path):
     label(state,textvariable=app.status,size=10,wraplength=scale(root,680)).pack(anchor='w',pady=(scale(root,12),scale(root,18)))
     controls=tk.Frame(state,bg='white')
     controls.pack(fill='x')
-    Button(controls,text='手动预览',command=app.preview,variant='primary').pack(side='left',padx=(0,scale(root,8)))
-    app.pause_button=Button(controls,text='暂停',command=app.pause)
-    app.pause_button.pack(side='left',padx=(0,scale(root,8)))
-    Button(controls,text='恢复 / 退出预览',command=app.restore,variant='outline').pack(side='left')
+    app.display_enabled=tk.BooleanVar(value=app.card_enabled)
+    toggle_tile=themed(tk.Frame(controls,padx=scale(root,12),pady=scale(root,4)),background='secondary')
+    toggle_tile.pack(side='left')
+    toggle_label=themed(label(toggle_tile,'展示单词卡片',10,cursor='hand2'),background='secondary')
+    toggle_label.pack(side='left',padx=(0,scale(root,18)))
+    app.display_toggle=themed(Switch(toggle_tile,variable=app.display_enabled,
+                                    command=lambda:app.set_card_enabled(app.display_enabled.get())),background='secondary')
+    app.display_toggle.pack(side='left')
+    toggle_label.bind('<Button-1>',lambda event:app.display_toggle.invoke())
     Button(controls,text='最小化',command=app.background,variant='ghost').pack(side='right')
     app.statistics=tk.StringVar()
     label(state,textvariable=app.statistics,size=9,muted=True,wraplength=scale(root,680)).pack(anchor='w',pady=(scale(root,18),0))
@@ -131,8 +136,7 @@ def build_ui(app, data_path):
     note.grid(row=0,column=1,sticky='nsew',padx=(scale(root,10),0))
     label(note.body,'看见，是积累的开始',12,'bold').pack(anchor='w')
     label(note.body,'展示次数不代表已经记住。\n熟悉的词可以标熟，陌生的词可以重点关注。',9,muted=True,wraplength=scale(root,290)).pack(anchor='w',pady=scale(root,14))
-    label(dashboard,'Windows 支持空闲展示；macOS / Linux 请使用手动预览。',8,muted=True,wraplength=scale(root,700)).pack(anchor='w')
-    label(dashboard,f'记录位置：{data_path}',8,muted=True,wraplength=scale(root,700)).pack(anchor='w',pady=scale(root,6))
+    label(dashboard,'展示开关会记住上次选择；关闭卡片后，可随时在这里重新打开。',8,muted=True,wraplength=scale(root,700)).pack(anchor='w')
 
     settings=app.pages['卡片设置'].body
     section(settings,'卡片设置','把出现的时间和卡片的样子，调成你喜欢的节奏。')
@@ -148,10 +152,14 @@ def build_ui(app, data_path):
     app.edit_theme_button.pack(side='left',padx=8)
     app.edit_theme_button.configure(state='normal' if app.theme_id.startswith('custom_') else 'disabled')
 
-    label(appearance,'红、紫、蓝参考 British Council 公开色板。删除操作始终保留红色警示。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w',pady=(4,0))
+    label(appearance,'挑选喜欢的颜色，也可以创建自己的主题。',8,muted=True).pack(anchor='w',pady=(4,0))
     app.fields={}
-    groups=[('展示节奏','保存后生效；手动预览不受空闲阈值限制。',[
-        ('threshold','空闲等待','1–3600 秒，默认 60 秒'),('interval','单词轮换','3–3600 秒，默认 120 秒')]),
+    groups=[('展示节奏','卡片开启后按此间隔换词；也可随时手动切换。',[
+        ('interval','单词轮换','3–3600 秒，默认 120 秒')]),
+        ('文字大小','界面与浮卡分别调整；保存后立即生效，并保留到下次打开。',[
+        ('ui_font_size','软件界面字号','8–14 磅，默认 10 磅'),
+        ('word_font_size','卡片英文字号','18–56 像素，默认 36 像素'),
+        ('meaning_font_size','卡片释义字号','12–28 像素，默认 14 像素')]),
         ('外观与位置','拖动浮卡上半部也可以调整位置，松开后自动保存。',[
         ('opacity','不透明度','30–100%，数值越小越透明'),('width','卡片宽度','360–1000 像素'),
         ('height','卡片高度','240–800 像素'),('x','水平位置 X','从主屏幕左侧起算，单位为像素'),('y','垂直位置 Y','从主屏幕顶部起算，单位为像素')])]
@@ -168,13 +176,16 @@ def build_ui(app, data_path):
             app.fields[key]=var
             Input(field,textvariable=var,width=12).pack(fill='x')
             label(field,hint,8,muted=True,wraplength=scale(root,270)).pack(anchor='w',pady=(scale(root,5),0))
-    app.threshold,app.interval=app.fields['threshold'],app.fields['interval']
+    app.interval=app.fields['interval']
     settings_page=app.pages['卡片设置']
     actions=tk.Frame(settings_page,bg='white',padx=scale(root,28),pady=scale(root,14))
     actions.pack(side='bottom',fill='x',before=settings_page.canvas)
     Button(actions,text='保存设置',command=app.save,variant='primary').pack(side='left',padx=(0,scale(root,8)))
-    Button(actions,text='预览卡片',command=app.preview).pack(side='left')
-    label(settings,'卡片会限制在主屏幕内，避免移动到看不见的位置。',8,muted=True).pack(anchor='w',pady=(0,scale(root,18)))
+    app.settings_toggle=Button(actions,text='显示卡片',command=app.toggle_card)
+    app.settings_toggle.pack(side='left')
+    app.reset_settings_button=Button(actions,text='恢复默认设置',command=app.reset_settings)
+    app.reset_settings_button.pack(side='right')
+    label(settings,'恢复默认只调整主题和显示参数，词库、学习记录与已存自定义主题保留。',8,muted=True).pack(anchor='w',pady=(0,scale(root,18)))
 
     build_library_page(app, app.pages['词库导入'].body)
 
@@ -231,7 +242,7 @@ def build_ui(app, data_path):
     app.selection_title=tk.StringVar(value='词条详情')
     app.selection_title_label=label(app.detail_frame,textvariable=app.selection_title,size=11,weight='bold')
     app.selection_title_label.pack(anchor='w',padx=10,pady=(8,0))
-    app.list_meaning=tk.Text(app.detail_frame,height=3,wrap='word',font=(FONT,10),bg=COLORS['subtle'],fg=COLORS['foreground'],relief='flat',padx=10,pady=8)
+    app.list_meaning=tk.Text(app.detail_frame,height=3,wrap='word',font=app_font(app.root,10),bg=COLORS['subtle'],fg=COLORS['foreground'],relief='flat',padx=10,pady=8)
     app.list_meaning.pack(fill='x',pady=(12,0))
     app.list_summary=tk.StringVar()
     label(surface.body,textvariable=app.list_summary,size=8,muted=True).pack(anchor='w',pady=scale(root,12))
@@ -260,7 +271,7 @@ def build_floating(app):
     header=tk.Frame(panel,bg='white')
     header.pack(fill='x',pady=(0,6))
     Button(header,text='×',command=app.close_card,variant='ghost',compact=True,takefocus=False,pixel=True,width=24).pack(side='right')
-    title=label(header,'词刻',8,muted=True,cursor='fleur')
+    title=app.card_title=themed(label(header,'词刻',8,cursor='fleur'),foreground='accent_text')
     title.configure(font=(FONT,-11))
     title.pack(side='left',fill='x',expand=True)
     app.drag_surfaces=[panel,header,title]
@@ -270,10 +281,11 @@ def build_floating(app):
     app.priority_button=Button(footer,text='重点关注',command=lambda:app.mark_current('priority'),compact=True,takefocus=False,pixel=True)
     app.priority_button.pack(side='left')
     Button(footer,text='标熟',command=lambda:app.mark_current('mastered'),variant='primary',compact=True,takefocus=False,pixel=True).pack(side='left',padx=5)
-    Button(footer,text='跳过',command=app.show_word,variant='ghost',compact=True,takefocus=False,pixel=True).pack(side='right')
-    Button(footer,text='暂停',command=app.pause,variant='ghost',compact=True,takefocus=False,pixel=True).pack(side='right')
+    app.card_next_button=Button(footer,text='下一词',command=app.next_word,variant='ghost',compact=True,takefocus=False,pixel=True)
+    app.card_next_button.pack(side='right')
+    Button(footer,text='隐藏',command=app.close_card,variant='ghost',compact=True,takefocus=False,pixel=True).pack(side='right')
     app.word_label=label(panel,size=23,weight='bold',wraplength=330)
-    app.word_label.configure(font=(FONT,-36,'bold'))
+    app.word_label.configure(font=(FONT,-app.config['word_font_size'],'bold'))
     app.word_label.pack(anchor='w',fill='x')
     app.drag_surfaces.append(app.word_label)
     for target in app.drag_surfaces:
@@ -281,7 +293,7 @@ def build_floating(app):
         target.bind('<ButtonPress-1>',app.drag_start)
         target.bind('<B1-Motion>',app.drag_move)
         target.bind('<ButtonRelease-1>',app.drag_end)
-    app.meaning_label=tk.Text(panel,height=2,wrap='word',font=(FONT,-14),relief='flat',bd=0,
+    app.meaning_label=tk.Text(panel,height=2,wrap='word',font=(FONT,-app.config['meaning_font_size']),relief='flat',bd=0,
                               bg='white',fg=COLORS['foreground'],selectbackground=COLORS['secondary'],
                               selectforeground=COLORS['foreground'],takefocus=False,highlightthickness=0)
     app.meaning_label.pack(fill='both',expand=True)

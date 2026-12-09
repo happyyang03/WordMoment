@@ -67,16 +67,16 @@ def run():
                 assert set(app.tree.selection())==before
                 assert ttk.Style(root).lookup('Treeview','background',('selected',))==COLORS['primary']
                 assert ttk.Style(root).lookup('Treeview','foreground',('selected',))=='#ffffff'
-                app.pause_button.focus_set();root.update()
+                app.display_toggle.focus_set();root.update()
                 assert ttk.Style(root).lookup('Treeview','background',('selected','!focus'))==COLORS['primary']
                 assert app.delete_button.variant=='destructive'
                 assert app.theme_header.cget('bg')==COLORS['primary']
                 assert app.header_title.cget('fg')==COLORS['header_fg']
                 assert app.sidebar.cget('bg')==COLORS['rail']
                 assert app.pages['卡片设置'].body.cget('bg')==COLORS['workspace']
-                assert app.header_preview.variant=='header'
+                assert app.header_toggle.variant=='header'
             # Popups and cards created after changing theme inherit the new tokens.
-            app.preview();root.update();assert app.card.winfo_viewable()
+            app.set_card_enabled(True);root.update();assert app.card.winfo_viewable()
             app.theme_buttons['indigo'].invoke();root.update()
             assert app.card.winfo_viewable()
             app.tree.focus_set();app.tree.event_generate('<Escape>');root.update()
@@ -148,7 +148,7 @@ def run():
             assert app.pages['卡片设置'].body.cget('bg')==COLORS['workspace']
             assert app.tree.selection()
             app.change_theme(custom);root.update()
-            app.preview();root.update()
+            app.set_card_enabled(True);root.update()
             assert app.card.winfo_viewable()
             for surface in app.drag_surfaces:assert surface.cget('cursor')=='fleur'
             assert all('拖动' not in str(surface.cget('text')) for surface in app.drag_surfaces if 'text' in surface.keys())

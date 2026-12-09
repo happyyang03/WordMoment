@@ -66,6 +66,6 @@ def build_library_page(app, parent):
     app.system_library_menu=ttk.Combobox(management,textvariable=app.system_library_choice,values=[lib.name for lib in app.available_libraries if lib.is_default],state='readonly',width=24)
     app.system_library_menu.pack(anchor='w',pady=(0,12))
     Button(management,text='恢复所选系统词库',command=app.reset_default_library).pack(anchor='w')
-    label(management,'自定义词库不自动备份，请自行保留副本。历史备份文件不会删除。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w',pady=(12,0))
+    label(management,'自定义词库请自行保留副本。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w',pady=(12,0))
     app.count=tk.StringVar()
     label(parent,textvariable=app.count,size=9,muted=True,wraplength=scale(root,680)).pack(anchor='w')
