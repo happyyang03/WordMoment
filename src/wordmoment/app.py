@@ -59,36 +59,14 @@ def library_dir():
 
 
 def parse_words(text, delimiter=None):
-    """All-or-nothing validation; first row may be a recognized header."""
-    text = text.lstrip('\ufeff')
-    if not text.strip():
-        raise ValueError('词库为空。')
-    if delimiter is None:
-        delimiter = '\t' if '\t' in text.splitlines()[0] else ','
-    rows, seen = [], set()
-    try:
-        reader = csv.reader(io.StringIO(text), delimiter=delimiter, strict=True)
-        for row in reader:
-            if not row or all(not x.strip() for x in row):
-                continue
-            row = [x.strip() for x in row]
-            if not rows and tuple(x.casefold() for x in row) in {
-                ('english', 'pos', 'meaning'), ('英文', '词性', '中文释义')
-            }:
-                continue
-            if len(row) != 3 or any(not x for x in row):
-                raise ValueError(f'第 {reader.line_num} 行必须恰好有三列且均非空。')
-            if any(len(x) > 300 or '\n' in x or '\r' in x for x in row):
-                raise ValueError(f'第 {reader.line_num} 行内容过长或包含换行。')
-            key = tuple(x.casefold() for x in row)
-            if key not in seen:
-                seen.add(key)
-                rows.append(tuple(row))
-    except csv.Error as exc:
-        raise ValueError(f'CSV/TSV 格式错误：{exc}') from exc
-    if not rows:
-        raise ValueError('没有有效单词。')
-    return rows
+    from .vocabulary import ImportReport, clean_rows
+    if not text.strip():raise ValueError('词库为空。')
+    report=ImportReport('','上传词库')
+    reader=csv.reader(io.StringIO(text.lstrip('\ufeff')),delimiter=delimiter or ('\t' if '\t' in text.splitlines()[0] else ','),strict=True)
+    try:clean_rows(((reader.line_num,row) for row in reader),report,latest=True)
+    except csv.Error as exc:raise ValueError(str(exc)) from exc
+    if not report.ok:raise ValueError(report.text())
+    return report.rows
 
 
 class Store:
@@ -96,9 +74,18 @@ class Store:
         self.path = Path(path)
         self.db = sqlite3.connect(path)
         self.db.create_function('casefold', 1, lambda text: text.casefold(), deterministic=True)
+        # One-time deletion of the old three-column index; keep historical exposure counts.
+        columns={row[1] for row in self.db.execute('PRAGMA table_info(words)')}
+        if 'pos' in columns:
+            with self.db:
+                self.db.execute('DROP TABLE words')
+                tables={r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if 'library_members' in tables:self.db.execute('DELETE FROM library_members')
+                if 'events' in tables:self.db.execute('UPDATE events SET word_id=-abs(word_id) WHERE word_id>0')
+
         self.db.executescript('''
             CREATE TABLE IF NOT EXISTS words (
-                id INTEGER PRIMARY KEY, english TEXT, pos TEXT, meaning TEXT,
+                id INTEGER PRIMARY KEY, english TEXT, meaning TEXT,
                 key TEXT UNIQUE);
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY, word_id INTEGER, day TEXT, at TEXT);
@@ -112,21 +99,21 @@ class Store:
     def add(self, rows):
         before = self.db.total_changes
         with self.db:
-            self.db.executemany('INSERT OR IGNORE INTO words(english,pos,meaning,key) VALUES(?,?,?,?)',
+            self.db.executemany('INSERT OR IGNORE INTO words(english,meaning,key) VALUES(?,?,?)',
                                 [(*r, json.dumps([s.casefold() for s in r], ensure_ascii=False)) for r in rows])
         return self.db.total_changes - before
 
     def words(self, library_id=None):
         if library_id is None:
-            return self.db.execute('SELECT id,english,pos,meaning FROM words').fetchall()
-        return self.db.execute('SELECT w.id,w.english,w.pos,w.meaning FROM words w JOIN library_members m ON m.word_id=w.id WHERE m.library_id=?', (library_id,)).fetchall()
+            return self.db.execute('SELECT id,english,meaning FROM words').fetchall()
+        return self.db.execute('SELECT w.id,w.english,w.meaning FROM words w JOIN library_members m ON m.word_id=w.id WHERE m.library_id=?', (library_id,)).fetchall()
 
     def sync_library(self, library_id, rows):
         prepared = [(*r, json.dumps([v.casefold() for v in r], ensure_ascii=False)) for r in rows]
         with self.db:
-            self.db.executemany('INSERT OR IGNORE INTO words(english,pos,meaning,key) VALUES(?,?,?,?)', prepared)
+            self.db.executemany('INSERT OR IGNORE INTO words(english,meaning,key) VALUES(?,?,?)', prepared)
             self.db.execute('DELETE FROM library_members WHERE library_id=?', (library_id,))
-            self.db.executemany('INSERT OR IGNORE INTO library_members(library_id,word_id) SELECT ?,id FROM words WHERE key=?', [(library_id,r[3]) for r in prepared])
+            self.db.executemany('INSERT OR IGNORE INTO library_members(library_id,word_id) SELECT ?,id FROM words WHERE key=?', [(library_id,r[2]) for r in prepared])
 
     def retain_libraries(self, identifiers):
         with self.db:
@@ -150,7 +137,7 @@ class Store:
             self.db.execute(f'UPDATE word_state SET {field}=? WHERE english=?', (int(bool(value)), english))
 
     def annotated(self, library_id=None):
-        query = """SELECT w.id,w.english,w.pos,w.meaning,
+        query = """SELECT w.id,w.english,w.meaning,
             COALESCE(s.mastered,0),COALESCE(s.priority,0) FROM words w
             LEFT JOIN word_state s ON s.english=casefold(w.english)"""
         if library_id is not None:
@@ -158,12 +145,12 @@ class Store:
         return self.db.execute(query).fetchall()
 
     def candidates(self, last_id=None, library_id=None):
-        words = [w for w in self.annotated(library_id) if not w[4]]
+        words = [w for w in self.annotated(library_id) if not w[3]]
         return [w for w in words if w[0] != last_id] or words
 
     def choose(self, last_id=None, library_id=None):
         words = self.candidates(last_id, library_id)
-        return random.choices(words, weights=[3 if w[5] else 1 for w in words], k=1)[0] if words else None
+        return random.choices(words, weights=[3 if w[4] else 1 for w in words], k=1)[0] if words else None
 
     def record(self, word_id):
         with self.db:
@@ -202,12 +189,12 @@ def idle_seconds():
 class App:
     def __init__(self, root, store, libraries=None):
         self.root, self.store = root, store
-        self.libraries = libraries or LibraryManager(library_dir(), ROOT / 'data' / 'default.tsv')
+        self.libraries = libraries or LibraryManager(library_dir(), ROOT / 'data' / 'v2')
         library_warnings = self.libraries.synchronize(store)
         self.available_libraries = self.libraries.libraries()
         if not self.available_libraries:
             raise ValueError('没有可识别的词库。请检查词库目录及 meta.json，原文件不会被改写。')
-        self.active_library = store.get('active_library', 'default')
+        self.active_library = store.get('active_library', self.libraries.default_id)
         if self.active_library not in {lib.id for lib in self.available_libraries}:
             self.active_library = self.available_libraries[0].id
         self.list_library = self.active_library
@@ -244,15 +231,15 @@ class App:
         query = self.search.get().strip().casefold()
         visible = 0
         for w in self.store.annotated(self.list_library):
-            if query and query not in (w[1] + ' ' + w[3]).casefold():
+            if query and query not in (w[1] + ' ' + w[2]).casefold():
                 continue
-            if self.filter.get() == '已标熟' and not w[4]: continue
-            if self.filter.get() == '重点关注' and not w[5]: continue
-            if self.filter.get() == '待展示' and w[4]: continue
-            state = ('已标熟' if w[4] else '待展示') + (' · 重点' if w[5] else '')
+            if self.filter.get() == '已标熟' and not w[3]: continue
+            if self.filter.get() == '重点关注' and not w[4]: continue
+            if self.filter.get() == '待展示' and w[3]: continue
+            state = ('已标熟' if w[3] else '待展示') + (' · 重点' if w[4] else '')
             index = visible
             visible += 1
-            self.tree.insert('', 'end', iid=str(w[0]), values=(*w[1:4], state), tags=('alternate',) if index % 2 else ())
+            self.tree.insert('', 'end', iid=str(w[0]), values=(w[1],w[2].splitlines()[0]+(' …' if '\n' in w[2] else ''),state), tags=('alternate',) if index % 2 else ())
         retained = [item for item in selected if self.tree.exists(item)]
         if retained:
             self.tree.selection_set(retained)
@@ -263,9 +250,9 @@ class App:
         a, b, c, d = self.store.stats()
         rows = self.store.annotated(self.active_library)
         self.library_size=len(rows)
-        self.can_display=any(not word[4] for word in rows)
-        mastered = len({w[1].casefold() for w in rows if w[4]})
-        priority = len({w[1].casefold() for w in rows if w[5]})
+        self.can_display=any(not word[3] for word in rows)
+        mastered = len({w[1].casefold() for w in rows if w[3]})
+        priority = len({w[1].casefold() for w in rows if w[4]})
         for var, value in zip(self.metrics, (a, c, mastered, priority)):
             var.set(str(value))
         self.statistics.set(f'今日接触 {b} 个不同词条  ·  累计接触 {d} 个  ·  当前词库 {len(rows)} 条')
@@ -399,10 +386,9 @@ class App:
         self.word_label.configure(text=word[1])
         self.meaning_label.configure(state='normal')
         self.meaning_label.delete('1.0', 'end')
-        self.meaning_label.insert('1.0', word[3])
-        self.pos_label.configure(text=word[2])
+        self.meaning_label.insert('1.0', word[2])
         self.meaning_label.configure(state='disabled')
-        self.priority_button.configure(text='取消重点' if word[5] else '重点关注')
+        self.priority_button.configure(text='取消重点' if word[4] else '重点关注')
         self.apply_geometry()
         if sys.platform == 'win32':
             # Tk can recreate its Windows wrapper after alpha/geometry changes.
@@ -463,6 +449,7 @@ class App:
         self.add_library_menu.configure(values=names)
         self.bulk_library_menu.configure(values=names)
         self.list_library_menu.configure(values=names)
+        self.system_library_menu.configure(values=[lib.name for lib in self.available_libraries if lib.is_default])
         self.library_choice.set(self.current_library_name())
         for variable in (self.add_library_choice,self.bulk_library_choice):
             if variable.get() not in names:
@@ -502,6 +489,12 @@ class App:
 
     def selection_changed(self, event=None):
         count=len(self.tree.selection())
+        selected=set(self.tree.selection())
+        row=next((w for w in self.store.words(self.list_library) if str(w[0]) in selected),None) if count==1 else None
+        self.list_meaning.configure(state='normal')
+        self.list_meaning.delete('1.0','end')
+        self.list_meaning.insert('1.0',row[1]+'\n'+row[2] if row else '选择一个单词查看完整释义。')
+        self.list_meaning.configure(state='disabled')
         for button in self.list_buttons:
             button.configure(state='normal' if count==1 else 'disabled')
         self.delete_button.configure(state='normal' if count else 'disabled',text=f'删除选中（{count}）' if count else '删除选中')
@@ -517,7 +510,7 @@ class App:
             return
         try:
             library=self.libraries.get(self.list_library)
-            rows=[tuple(word[1:4]) for word in self.store.words(library.id) if str(word[0]) in selected]
+            rows=[tuple(word[1:3]) for word in self.store.words(library.id) if str(word[0]) in selected]
             if not rows:
                 return
             fingerprint=hashlib.sha256(library.path.read_bytes()).hexdigest()
@@ -616,7 +609,7 @@ class App:
         if target is None:
             messagebox.showerror('请选择词库','先选择要补充的词库。')
             return
-        path=filedialog.askopenfilename(parent=self.root,filetypes=[('单词文件','*.csv *.tsv *.txt *.json *.xlsx'),('全部文件','*.*')])
+        path=filedialog.askopenfilename(parent=self.root,filetypes=[('两列词库','*.csv *.tsv')])
         if not path:
             return
         try:
@@ -643,12 +636,13 @@ class App:
             return False
 
     def reset_default_library(self):
-        if not messagebox.askyesno('恢复默认词库','恢复系统默认词库到首次修改前？\n当前内容会先备份，自定义词库和学习记录保留。'):
+        if not messagebox.askyesno('恢复默认词库',f'恢复“{self.system_library_choice.get()}”到首次修改前？\n当前内容会先备份，自定义词库和学习记录保留。'):
             return
         try:
-            self.libraries.reset_default()
-            self.store.sync_library('default',self.libraries.read(self.libraries.get('default')))
-            if self.active_library=='default':
+            lib=next(lib for lib in self.available_libraries if lib.name==self.system_library_choice.get() and lib.is_default)
+            self.libraries.reset_default(lib.id)
+            self.store.sync_library(lib.id,self.libraries.read(lib))
+            if self.active_library==lib.id:
                 self.hide()
                 self.last_id,self.next_at=None,0
             self.refresh()

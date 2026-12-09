@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "libraries": [
+    {
+      "id": "cet4",
+      "name": "四级英语",
+      "file": "cet4.tsv"
+    },
+    {
+      "id": "cet6",
+      "name": "六级英语",
+      "file": "cet6.tsv"
+    },
+    {
+      "id": "postgraduate",
+      "name": "考研英语",
+      "file": "postgraduate.tsv"
+    },
+    {
+      "id": "ielts",
+      "name": "雅思英语",
+      "file": "ielts.tsv"
+    }
+  ]
+}

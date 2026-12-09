@@ -84,7 +84,7 @@ class ImportDialog(Dialog):
         lines += report.warnings
         lines += [f'第 {item["line"]} 行：{item["message"]}' for item in report.errors[:100]]
         if report.rows:
-            lines += ['', '单词预览（最多 10 条）', '英文\t词性\t中文释义']
+            lines += ['', '单词预览（最多 10 条）', '英文\t释义']
             lines += ['\t'.join(row) for row in report.rows[:10]]
         lines += ['', '完整检查报告已自动保存到词库目录的 _reports 文件夹。']
         details='\n'.join(lines)

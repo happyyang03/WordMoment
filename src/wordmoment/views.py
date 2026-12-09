@@ -181,8 +181,8 @@ def build_ui(app, data_path):
     Button(toolbar,text='搜索',command=app.refresh_list).pack(side='left')
     table=tk.Frame(surface.body,bg='white',highlightbackground=COLORS['border'],highlightthickness=1)
     table.pack(fill='both',expand=True)
-    app.tree=ttk.Treeview(table,columns=('word','pos','meaning','state'),show='headings',selectmode='extended',height=8)
-    for key,title,width in [('word','英文',140),('pos','词性',65),('meaning','中文释义',260),('state','状态',125)]:
+    app.tree=ttk.Treeview(table,columns=('word','meaning','state'),show='headings',selectmode='extended',height=8)
+    for key,title,width in [('word','英文',140),('meaning','释义预览',325),('state','状态',125)]:
         app.tree.heading(key,text=title,anchor='w')
         app.tree.column(key,width=scale(root,width),minwidth=scale(root,55),anchor='w',stretch=key in ('word','meaning'))
     scroll=ttk.Scrollbar(table,orient='vertical',command=app.tree.yview)
@@ -192,6 +192,8 @@ def build_ui(app, data_path):
     app.tree.configure(yscrollcommand=scroll.set,xscrollcommand=horizontal.set)
     app.tree.tag_configure('alternate',background=COLORS['subtle'])
     app.tree.pack(fill='both',expand=True)
+    app.list_meaning=tk.Text(surface.body,height=4,wrap='word',font=(FONT,10),bg=COLORS['subtle'],fg=COLORS['foreground'],relief='flat',padx=10,pady=8)
+    app.list_meaning.pack(fill='x',pady=(12,0))
     app.list_summary=tk.StringVar()
     label(surface.body,textvariable=app.list_summary,size=8,muted=True).pack(anchor='w',pady=scale(root,12))
     actions=tk.Frame(surface.body,bg='white')
@@ -235,9 +237,6 @@ def build_floating(app):
     app.word_label=label(panel,size=23,weight='bold',wraplength=330)
     app.word_label.configure(font=(FONT,-36,'bold'))
     app.word_label.pack(anchor='w')
-    app.pos_label=label(panel,size=9,muted=True)
-    app.pos_label.configure(font=(FONT,-12))
-    app.pos_label.pack(anchor='w',pady=(2,6))
     app.meaning_label=tk.Text(panel,height=2,wrap='word',font=(FONT,-14),relief='flat',bd=0,
                               bg='white',fg=COLORS['foreground'],selectbackground=COLORS['secondary'],
                               selectforeground=COLORS['foreground'],takefocus=False,highlightthickness=0)

@@ -13,9 +13,9 @@ import tempfile
 import unicodedata
 import uuid
 import zipfile
-import xml.etree.ElementTree as ET
+from .meanings import normalize_meaning
 
-HEADER = ('english', 'pos', 'meaning')
+HEADER = ('english', 'meaning')
 DEFAULT = '默认词库'
 MAX_BYTES = 10 * 1024 * 1024
 MAX_ROWS = 50000
@@ -109,7 +109,7 @@ class ImportReport:
         return bool(self.rows) and not self.errors
 
     def as_dict(self):
-        return {'schema_version': 1, 'name': self.name, 'source': self.source,
+        return {'schema_version': 2, 'name': self.name, 'source': self.source,
                 'source_sha256': self.sha256, 'format': self.format, 'encoding': self.encoding,
                 'total_records': self.total, 'valid_unique_records': len(self.rows),
                 'blank_records': self.blank, 'duplicate_records': self.duplicates,
@@ -144,30 +144,30 @@ def clean_rows(records, report, latest=False, allow_empty=False):
             report.errors.append({'line': number, 'message': f'记录超过 {MAX_ROWS} 条，请拆分文件。'})
             break
         if not isinstance(row, (list, tuple)):
-            report.errors.append({'line': number, 'message': '每条记录必须是三列。'})
+            report.errors.append({'line': number, 'message': '每条记录必须是英文和释义两列。'})
             continue
         if not row or all(x is None or str(x).strip() == '' for x in row):
             report.blank += 1
             continue
-        if len(row) != 3 or any(isinstance(x, (dict, list, tuple, bool)) for x in row):
-            report.errors.append({'line': number, 'message': '必须恰好三列，且字段必须是文本或普通数值。'})
+        if len(row) != 2 or any(isinstance(x, (dict, list, tuple, bool)) for x in row):
+            report.errors.append({'line': number, 'message': '仅支持英文、释义两列，不接受旧三列。'})
             continue
         raw = tuple('' if x is None else str(x) for x in row)
-        cleaned = tuple(re.sub(r'\s+', ' ', unicodedata.normalize('NFC', x).replace('\ufeff', '')).strip() for x in raw)
-        if first and tuple(x.casefold() for x in cleaned) in {HEADER, ('英文', '词性', '中文释义'), ('单词', '词性', '释义')}:
+        cleaned = (re.sub(r'\s+',' ',unicodedata.normalize('NFC',raw[0]).replace('\ufeff','')).strip(), normalize_meaning(unicodedata.normalize('NFC',raw[1]).replace('\ufeff','')))
+        if first and tuple(x.casefold() for x in cleaned) in {HEADER, ('英文','释义'), ('单词','意思'), ('英文','中文释义')}:
             first = False
             continue
         first = False
         if any(not x for x in cleaned):
-            report.errors.append({'line': number, 'message': '英文、词性、中文释义均不能为空。'})
+            report.errors.append({'line': number, 'message': '英文和释义均不能为空。'})
             continue
-        if any(len(x) > 300 for x in cleaned):
-            report.errors.append({'line': number, 'message': '每列最多 300 字符；不会自动截断。'})
+        if len(cleaned[0]) > 300 or len(cleaned[1]) > 8000:
+            report.errors.append({'line': number, 'message': '英文最多 300 字符，释义最多 8000 字符，不会自动截断。'})
             continue
         if not re.search(r'[A-Za-z]', cleaned[0]) or re.search(r'[\u3400-\u9fff]', cleaned[0]):
             report.errors.append({'line': number, 'message': '英文列应包含英文字母，且不能含中文。'})
             continue
-        if any(any(ord(c) < 32 for c in value) for value in cleaned):
+        if any(any(ord(c)<32 and c!='\n' for c in value) for value in cleaned):
             report.errors.append({'line': number, 'message': '字段包含无法保存的控制字符。'})
             continue
         if raw != cleaned:
@@ -195,111 +195,23 @@ def decode(data):
     raise ValueError('无法识别编码，请转换为 UTF-8。')
 
 
-def xlsx_records(data, report):
-    ns = {'s': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        if sum(info.file_size for info in archive.infolist()) > 30 * 1024 * 1024:
-            raise ValueError('XLSX 解压后超过 30 MB，请拆分。')
-        if 'xl/workbook.xml' not in archive.namelist():
-            raise ValueError('压缩文件不是 XLSX 工作簿；不支持 DOCX 或普通 ZIP。')
-        workbook = ET.fromstring(archive.read('xl/workbook.xml'))
-        sheets = workbook.findall('s:sheets/s:sheet', ns)
-        if not sheets:
-            raise ValueError('工作簿没有工作表。')
-        rid = sheets[0].get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id')
-        rels = ET.fromstring(archive.read('xl/_rels/workbook.xml.rels'))
-        relation = next((r for r in rels if r.get('Id') == rid), None)
-        if relation is None or relation.get('TargetMode') == 'External':
-            raise ValueError('无法读取第一张工作表。')
-        target = relation.get('Target', '')
-        member = target.lstrip('/') if target.startswith('/') else str(PurePosixPath('xl') / target)
-        if '..' in PurePosixPath(member).parts:
-            raise ValueError('工作表路径无效。')
-        report.warnings.append(f'仅读取第一张工作表“{sheets[0].get("name", "") }”；公式单元格不接受。')
-        strings = []
-        if 'xl/sharedStrings.xml' in archive.namelist():
-            shared = ET.fromstring(archive.read('xl/sharedStrings.xml'))
-            strings = [''.join(node.itertext()) for node in shared.findall('s:si', ns)]
-        sheet = ET.fromstring(archive.read(member))
-        for index, row in enumerate(sheet.findall('s:sheetData/s:row', ns), 1):
-            number = int(row.get('r', index))
-            cells = {}
-            for cell in row.findall('s:c', ns):
-                ref = cell.get('r', '')
-                match = re.match(r'([A-Z]+)', ref)
-                column = 0
-                for c in match[1] if match else '':
-                    column = column * 26 + ord(c) - 64
-                if not column:
-                    column = len(cells) + 1
-                if cell.find('s:f', ns) is not None:
-                    report.errors.append({'line': number, 'message': '含公式，请先粘贴为纯文本值。'})
-                    continue
-                kind = cell.get('t')
-                value = cell.findtext('s:v', '', ns)
-                if kind == 's':
-                    value = strings[int(value)]
-                elif kind == 'inlineStr':
-                    node = cell.find('s:is', ns)
-                    value = ''.join(node.itertext()) if node is not None else ''
-                if value != '':
-                    cells[column] = value
-            width = max(cells, default=0)
-            yield number, [cells.get(i, '') for i in range(1, min(width, 4) + 1)]
-
-
 def inspect_file(path, name, latest=False, allow_empty=False):
-    report = ImportReport(str(path), name)
+    report=ImportReport(str(path),name)
     try:
-        report.name = valid_name(name)
-        path = Path(path)
-        if not path.is_file():
-            raise ValueError('请选择存在的文件。')
-        if path.stat().st_size > MAX_BYTES:
-            raise ValueError('文件超过 10 MB，请拆分后导入。')
-        with path.open('rb') as stream:
-            data = stream.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            raise ValueError('文件超过 10 MB，请拆分后导入。')
-        report.sha256 = hashlib.sha256(data).hexdigest()
-        if data.startswith(b'PK\x03\x04'):
-            report.format, report.encoding = 'XLSX', 'XML / Unicode'
-            records = xlsx_records(data, report)
-        else:
-            if data.startswith((b'%PDF', b'\xd0\xcf\x11\xe0')):
-                raise ValueError('不支持 PDF 或旧版 XLS；请先导出为 CSV、TSV 或 XLSX。')
-            text, report.encoding = decode(data)
-            if '\x00' in text:
-                raise ValueError('文件包含二进制数据，无法提取三列词汇。')
-            if path.suffix.casefold() == '.json' or text.lstrip().startswith(('[', '{')):
-                report.format = 'JSON'
-                payload = json.loads(text)
-                if isinstance(payload, dict):
-                    payload = payload.get('words', payload.get('词汇'))
-                if not isinstance(payload, list):
-                    raise ValueError('JSON 应为三列数组或包含 english、pos、meaning 的对象数组。')
-                records = []
-                for i, row in enumerate(payload, 1):
-                    if isinstance(row, dict):
-                        if set(row) == set(HEADER):
-                            row = [row.get(k) for k in HEADER]
-                        elif set(row) == {'英文', '词性', '中文释义'}:
-                            row = [row.get(k) for k in ('英文','词性','中文释义')]
-                        else:
-                            row = None
-                    records.append((i, row))
-            else:
-                try:
-                    dialect = csv.Sniffer().sniff(text[:16384], delimiters='\t,;|')
-                    delimiter = dialect.delimiter
-                except csv.Error:
-                    delimiter = '\t' if '\t' in text else ','
-                report.format = {'\t':'TSV', ',':'CSV', ';':'分号文本', '|':'竖线文本'}[delimiter]
-                reader = csv.reader(io.StringIO(text), delimiter=delimiter, strict=True)
-                records = ((reader.line_num, row) for row in reader)
-        clean_rows(records, report, latest=latest, allow_empty=allow_empty)
-    except (OSError, UnicodeError, ValueError, KeyError, IndexError, RecursionError, csv.Error, zipfile.BadZipFile, ET.ParseError) as exc:
-        report.errors.append({'line': 0, 'message': str(exc)})
+        report.name=valid_name(name)
+        path=Path(path)
+        if path.suffix.lower() not in ('.csv','.tsv'):
+            raise ValueError('仅支持 CSV 或 TSV 两列表格：英文、释义。')
+        with path.open('rb') as stream:data=stream.read(MAX_BYTES+1)
+        if len(data)>MAX_BYTES:raise ValueError('文件超过 10 MB，请拆分后上传。')
+        report.sha256=hashlib.sha256(data).hexdigest()
+        text,report.encoding=decode(data)
+        delimiter='\t' if path.suffix.lower()=='.tsv' else ','
+        report.format=path.suffix[1:].upper()
+        reader=csv.reader(io.StringIO(text),delimiter=delimiter,strict=True)
+        clean_rows(((reader.line_num,row) for row in reader),report,latest=latest,allow_empty=allow_empty)
+    except (OSError,UnicodeError,ValueError,csv.Error) as exc:
+        report.errors.append({'line':0,'message':str(exc)})
     return report
 
 
@@ -318,15 +230,21 @@ class Library:
 class LibraryManager:
     """Files are authoritative. SQLite stores searchable indexes and progress only."""
     def __init__(self, directory, seed):
-        self.root, self.seed = Path(directory), Path(seed)
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.warnings = []
-        self.default = self.root / DEFAULT
-        if not self.default.exists():
-            seed_report = inspect_file(self.seed, DEFAULT)
-            if not seed_report.ok:
-                raise ValueError('初始默认词库不合法：' + seed_report.text())
-            self._create(DEFAULT, seed_report.rows, library_id='default')
+        self.root,self.seed=Path(directory),Path(seed)
+        self.root.mkdir(parents=True,exist_ok=True)
+        self.warnings=[]
+        if self.seed.is_dir():
+            catalog=json.loads((self.seed/'catalog.json').read_text(encoding='utf-8'))
+            if catalog.get('schema_version')!=2:raise ValueError('初始词库必须是新版两列格式。')
+            self.builtins={item['id']:(item['name'],self.seed/item['file']) for item in catalog['libraries']}
+        else:
+            self.builtins={'default':(DEFAULT,self.seed)}
+        self.default_id=next(iter(self.builtins))
+        for ident,(name,path) in self.builtins.items():
+            if not (self.root/name).exists():
+                report=inspect_file(path,name)
+                if not report.ok:raise ValueError('初始词库错误：'+report.text())
+                self._create(name,report.rows,library_id=ident)
 
     def _create(self, name, rows, library_id=None):
         name = valid_name(name)
@@ -337,13 +255,13 @@ class LibraryManager:
         temporary.mkdir()
         try:
             atomic_write(temporary / 'words.tsv', tsv_bytes(rows))
-            info = {'schema_version': 1, 'id': library_id or uuid.uuid4().hex, 'name': name}
+            info = {'schema_version': 2, 'id': library_id or uuid.uuid4().hex, 'name': name}
             atomic_write(temporary / 'meta.json', json.dumps(info, ensure_ascii=False, indent=2).encode('utf-8'))
             temporary.rename(target)
         finally:
             if temporary.exists():
                 shutil.rmtree(temporary)
-        return Library(info['id'], name, target, info['id'] == 'default')
+        return Library(info['id'], name, target, info['id'] in self.builtins)
 
     def libraries(self):
         result, warnings, ids = [], [], set()
@@ -354,19 +272,19 @@ class LibraryManager:
                 if directory.is_symlink():
                     raise ValueError('不读取链接目录。')
                 info = json.loads((directory / 'meta.json').read_text(encoding='utf-8'))
-                if info.get('schema_version') != 1:
+                if info.get('schema_version') != 2:
                     raise ValueError('未知词库格式版本，不会自动改写文件。')
                 ident = info['id']
                 if not isinstance(ident, str) or not ident or ident in ids:
                     raise ValueError('词库标识为空或重复。')
-                if ident == 'default' and directory != self.default:
-                    raise ValueError('默认词库标识只能用于默认目录。')
+                if ident in self.builtins and directory.name != self.builtins[ident][0]:
+                    raise ValueError('系统词库的标识和目录不匹配。')
                 ids.add(ident)
-                result.append(Library(ident, directory.name, directory, ident == 'default'))
+                result.append(Library(ident, directory.name, directory, ident in self.builtins))
             except (OSError, ValueError, KeyError) as exc:
                 warnings.append(f'{directory.name}：{exc}')
         self.warnings = warnings
-        return sorted(result, key=lambda lib: (not lib.is_default, lib.name))
+        return sorted(result,key=lambda lib:(not lib.is_default,list(self.builtins).index(lib.id) if lib.is_default else 0,lib.name))
 
     def get(self, ident):
         lib = next((lib for lib in self.libraries() if lib.id == ident), None)
@@ -468,17 +386,17 @@ class LibraryManager:
         atomic_write(lib.path, tsv_bytes(merged))
         return added + updated, backup
 
-    def reset_default(self):
-        library = self.get('default')
-        original = library.directory / 'backups' / 'original.tsv'
-        source = original if original.exists() else self.seed
-        report = inspect_file(source, library.name, allow_empty=True)
-        if report.errors:
-            raise ValueError('备份无法读取，当前词库没有改变。')
-        if not original.exists():
-            atomic_write(original, tsv_bytes(report.rows))
-        backup = self.backup_library(library)
-        atomic_write(library.path, tsv_bytes(report.rows))
+    def reset_default(self, ident=None):
+        ident=ident or self.default_id
+        if ident not in self.builtins:raise ValueError('只有系统词库支持恢复。')
+        library=self.get(ident)
+        original=library.directory/'backups'/'original.tsv'
+        source=original if original.exists() else self.builtins[ident][1]
+        report=inspect_file(source,library.name,allow_empty=True)
+        if report.errors:raise ValueError('备份不可用，未修改当前词库。')
+        if not original.exists():atomic_write(original,tsv_bytes(report.rows))
+        backup=self.backup_library(library)
+        atomic_write(library.path,tsv_bytes(report.rows))
         return backup
 
     def synchronize(self, store):
@@ -494,19 +412,5 @@ class LibraryManager:
                 # Hide a broken library from display without altering its file or progress.
                 issues.append(f'{lib.name}：{exc}')
         store.retain_libraries(valid)
-        if not store.get('file_libraries_v1', False):
-            original_keys = {key(row) for row in self.read(self.get('default'))}
-            assigned_keys = {key(row[1:4]) for ident in valid for row in store.words(ident)}
-            extra = [tuple(row[1:4]) for row in store.words() if key(row[1:4]) not in original_keys | assigned_keys]
-            if extra:
-                name = '历史自定义词库'
-                suffix = 1
-                names = {lib.name for lib in libraries}
-                while name in names:
-                    suffix += 1
-                    name = f'历史自定义词库 {suffix}'
-                lib = self._create(name, extra)
-                store.sync_library(lib.id, extra)
-            store.set('file_libraries_v1', True)
         self.warnings = issues
         return issues

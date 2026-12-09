@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wordmoment"
-version = "0.2.0"
+version = "0.3.0"
 description = "词刻：低打扰的桌面单词卡片"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -23,4 +23,4 @@ wordmoment = "wordmoment.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-wordmoment = ["data/*"]
+wordmoment = ["data/v2/*"]

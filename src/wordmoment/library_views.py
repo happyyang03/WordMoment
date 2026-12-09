@@ -36,10 +36,10 @@ def build_library_page(app, parent):
     form=tk.Frame(body,bg='white')
     form.pack(fill='x')
     app.entries=[]
-    for i,(title,example) in enumerate([('英文','例如 journey'),('词性','例如 n.'),('中文释义','例如 旅程')]):
+    for i,(title,example) in enumerate([('英文','例如 journey'),('释义','例如 n. 旅程；v. 旅行')]):
         field=tk.Frame(form,bg='white')
-        field.grid(row=0,column=i,sticky='ew',padx=(0,scale(root,14) if i<2 else 0))
-        form.columnconfigure(i,weight=2 if i==2 else 1,uniform='import')
+        field.grid(row=0,column=i,sticky='ew',padx=(0,scale(root,14) if i<1 else 0))
+        form.columnconfigure(i,weight=2 if i==1 else 1,uniform='import')
         label(field,title).pack(anchor='w',pady=(0,6))
         entry=Input(field,width=12)
         entry.pack(fill='x')
@@ -47,7 +47,7 @@ def build_library_page(app, parent):
         label(field,example,8,muted=True).pack(anchor='w',pady=(5,0))
     app.add_priority=tk.BooleanVar()
     ttk.Checkbutton(body,text='新增后加入重点关注',variable=app.add_priority).pack(anchor='w',pady=(scale(root,14),4))
-    label(body,'重复英文会更新为本次内容，仅默认词库修改前自动备份。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w')
+    label(body,'释义中的词性会自动分行，重复英文以新内容更新。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w')
     Button(body,text='保存单词',command=app.add_one,variant='primary').pack(anchor='w',pady=(scale(root,14),0))
 
     batch=card(parent,'批量导入','为已有词库补充内容，重复英文以新提交的内容为准。',fill='x',pady=(0,scale(root,18)))
@@ -60,9 +60,12 @@ def build_library_page(app, parent):
     app.import_button=Button(row,text='选择文件',command=app.choose_import_file,variant='primary')
     app.import_button.pack(side='left',padx=(0,8))
     label(batch,'选择文件后自动检查，确认后才导入。仅默认词库修改前自动备份。',9,muted=True).pack(anchor='w',pady=(14,6))
-    label(batch,'CSV / TSV / TXT / JSON / XLSX · 英文、词性、中文释义三列',8,muted=True,wraplength=scale(root,650)).pack(anchor='w')
+    label(batch,'仅支持 CSV / TSV · 英文、释义两列，不接受旧三列',8,muted=True,wraplength=scale(root,650)).pack(anchor='w')
     management=card(parent,'恢复默认词库','仅系统默认词库自动备份，可恢复到首次修改前。',fill='x',pady=(0,scale(root,18)))
-    Button(management,text='恢复默认词库',command=app.reset_default_library).pack(anchor='w')
+    app.system_library_choice=tk.StringVar(value=next(lib.name for lib in app.available_libraries if lib.is_default))
+    app.system_library_menu=ttk.Combobox(management,textvariable=app.system_library_choice,values=[lib.name for lib in app.available_libraries if lib.is_default],state='readonly',width=24)
+    app.system_library_menu.pack(anchor='w',pady=(0,12))
+    Button(management,text='恢复所选系统词库',command=app.reset_default_library).pack(anchor='w')
     label(management,'自定义词库不自动备份，请自行保留副本。历史备份文件不会删除。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w',pady=(12,0))
     app.count=tk.StringVar()
     label(parent,textvariable=app.count,size=9,muted=True,wraplength=scale(root,680)).pack(anchor='w')
