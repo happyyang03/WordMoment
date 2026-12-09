@@ -338,8 +338,12 @@ class Logo(tk.Canvas):
         from pathlib import Path
         super().__init__(parent,width=scale(parent,size),height=scale(parent,size),
                          bg=parent.cget('bg'),highlightthickness=0,takefocus=False)
-        self.image=tk.PhotoImage(file=str(Path(__file__).parent/'assets'/'icon.png'))
-        self.configure(width=max(scale(parent,size),self.image.width()),height=max(scale(parent,size),self.image.height()))
+        import math
+        source=tk.PhotoImage(file=str(Path(__file__).parent/'assets'/'icon.png'))
+        pixels=scale(parent,size)
+        factor=max(1,math.ceil(max(source.width(),source.height())/pixels))
+        self.image=source.subsample(factor,factor)
+        self.configure(width=pixels,height=pixels)
         self.bind('<Configure>',self.draw)
 
     def draw(self,event=None):

@@ -32,7 +32,12 @@ def build_ui(app, data_path):
     brand=themed(tk.Frame(rail),background='rail')
     brand.pack(fill='x',padx=scale(root,18),pady=scale(root,24))
     app.logo=mark=themed(Logo(brand),background='rail')
-    root.iconphoto(True,mark.image)
+    import sys
+    from pathlib import Path
+    if sys.platform=='win32':
+        root.iconbitmap(default=str(Path(__file__).parent/'assets'/'icon.ico'))
+    else:
+        root.iconphoto(True,mark.image)
     mark.pack(side='left',padx=(0,scale(root,10)))
     titles=themed(tk.Frame(brand),background='rail')
     titles.pack(side='left')

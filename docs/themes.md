@@ -23,7 +23,7 @@ ui.py 的 THEMES/COLORS 与 set_theme 在原地更新 token；repaint_theme 更�
 
 调色板使用系统颜色选择器。Windows 屏幕取色使用跨虚拟桌面的透明点击层，按 Esc 取消，点击后撤去覆盖层再读取屏幕像素，释放 GDI DC；其他平台禁用取色笔，可继续输入颜色或使用调色板。未验证 HDR、安全桌面或所有多屏缩放组合。
 
-assets/icon.png 和 icon.ico 是本项目原创的固定书本/勾选图标，随代码使用 MIT 许可。侧栏和窗口使用同一 PNG，图标像素不参与主题换色。ICO 为后续打包提供资源；未创建安装包。
+assets/icon.png 和 icon.ico 分别来自用户提供的 WordMoment_icon.png / WordMoment_icon.ico，原文件按字节保留。侧栏按显示尺寸等比缩小 PNG，Windows 窗口直接使用 ICO，其他平台使用 PNG；图标不参与主题换色。素材许可不由代码 MIT 自动覆盖。未创建安装包。
 
 接近白色的自定义颜色使用略深的选中底色，并为白色按钮补边框；焦点色采用可见的强调色，避免白底白框。
 
