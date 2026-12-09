@@ -25,4 +25,10 @@ tools/convert_word_vocab.py 专门读取给定的两份 Word 二进制文件与�
 python -m unittest discover -s tests -v
 python tests/gui_v2.py
 
-窗口检查使用临时目录。pyproject 只打包 data/v2，用户词库目录排除在发布包外。未提供包含 Python/Tk 的 EXE 安装包，多进程同时修改和其他桌面平台仍未实机验证。
+窗口检查使用临时目录。pyproject 打包 data/v2 与独立 assets 图标，用户词库目录排除在发布包外。未提供包含 Python/Tk 的 EXE 安装包，多进程同时修改和其他桌面平台仍未实机验证。
+
+## 可选主题与列表反馈
+
+主题与来源见 themes.md。设置页立即应用并持久保存，repaint 不销毁控件。Treeview 选中状态使用主题色和自动对比文字，极浅主题适当加深底色；焦点转移不变灰。selection.py 仅在多选模式启用勾选、Ctrl 切换、Shift 范围、方向键、空格和清空，关闭模式收回单选；悬停只影响未选中背景。refresh_list 构建可见行缓存，selection_changed 从缓存即时更新勾选、详情边框/标题及数量，不在每次点击时重新查询整本词库。筛选只保留仍可见的已选词条，避免误删隐藏结果。
+
+python tests/gui_theme_selection.py 检查真实鼠标和键盘事件、主题切换不丢选择、失焦颜色保持、重开保存、过滤边界和浮卡。可选 --capture 路径仅截应用窗口，需 Pillow；正常检查无额外依赖。

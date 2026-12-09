@@ -13,6 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from .views import build_ui, build_floating
+from .ui import COLORS, THEMES, ThemeSwatch, set_theme, repaint_theme, load_custom_themes, normalize_color
 from .vocabulary import LibraryManager
 from .import_dialogs import NewLibraryDialog, ImportDialog, DeleteDialog
 
@@ -219,6 +220,10 @@ class App:
                     'x': max(0, root.winfo_screenwidth()-450), 'y': max(0, root.winfo_screenheight()-380)}
         self.config = {key: int(store.get(key, value)) for key, value in defaults.items()}
         self.idle_limit, self.period = self.config['threshold'], self.config['interval']
+        load_custom_themes(store.get('custom_themes',[]))
+        self.theme_id=set_theme(store.get('theme','black'))
+        self.list_rows={}
+        self.painted_selection=set()
         build_ui(self, data_dir())
         self.refresh()
         if library_warnings:
@@ -230,6 +235,9 @@ class App:
         self.tree.delete(*self.tree.get_children())
         query = self.search.get().strip().casefold()
         visible = 0
+        self.list_rows={}
+        self.painted_selection=set()
+        if hasattr(self,'word_selection'):self.word_selection.clear_hover()
         for w in self.store.annotated(self.list_library):
             if query and query not in (w[1] + ' ' + w[2]).casefold():
                 continue
@@ -239,11 +247,12 @@ class App:
             state = ('已标熟' if w[3] else '待展示') + (' · 重点' if w[4] else '')
             index = visible
             visible += 1
-            self.tree.insert('', 'end', iid=str(w[0]), values=(w[1],w[2].splitlines()[0]+(' …' if '\n' in w[2] else ''),state), tags=('alternate',) if index % 2 else ())
+            self.tree.insert('', 'end', iid=str(w[0]), values=('☐',w[1],w[2].splitlines()[0]+(' …' if '\n' in w[2] else ''),state), tags=('alternate',) if index % 2 else ())
+            self.list_rows[str(w[0])]=w
         retained = [item for item in selected if self.tree.exists(item)]
         if retained:
             self.tree.selection_set(retained)
-        self.list_summary.set(f'显示 {visible} 条词汇 · 选择一行后可以调整标记' if visible else '没有找到单词，可以调整搜索条件或添加词汇。')
+        self.list_summary.set(f'当前结果 {visible} 条 · 点击单词查看详情；开启多选模式可批量选择' if visible else '没有找到单词，可以调整搜索条件或添加词汇。')
         self.selection_changed()
 
     def refresh(self):
@@ -259,6 +268,53 @@ class App:
         self.count.set(f'当前展示：{self.current_library_name()} · {len(rows)} 条词汇\n词库目录：{self.libraries.root}')
         self.rhythm.set(f'空闲 {self.idle_limit} 秒后出现\n每 {self.period} 秒更换一个单词')
         self.refresh_list()
+
+    def change_theme(self, name):
+        previous=dict(COLORS)
+        self.theme_id=set_theme(name)
+        self.store.set('theme',self.theme_id)
+        repaint_theme(self.root,previous)
+        self.tree.tag_configure('alternate',background=COLORS['subtle'])
+        self.tree.tag_configure('hover',background=COLORS['secondary'])
+        self.selection_changed()
+        if hasattr(self,'edit_theme_button'):
+            self.edit_theme_button.configure(state='normal' if self.theme_id.startswith('custom_') else 'disabled')
+        self.notify('主题已应用并保存。')
+
+    def render_theme_choices(self):
+        for child in self.theme_grid.winfo_children():child.destroy()
+        self.theme_buttons={}
+        for index,name in enumerate(THEMES):
+            swatch=ThemeSwatch(self.theme_grid,name,lambda key=name:self.change_theme(key))
+            swatch.grid(row=index//3,column=index%3,sticky='ew',padx=(0,8),pady=(0,8))
+            self.theme_grid.columnconfigure(index%3,weight=1,uniform='themes')
+            self.theme_buttons[name]=swatch
+
+    def customize_theme(self,theme_id=None):
+        from .theme_dialog import ThemeDialog
+        self.theme_dialog=ThemeDialog(self,theme_id)
+
+    def edit_custom_theme(self):
+        if self.theme_id.startswith('custom_'):self.customize_theme(self.theme_id)
+
+    def save_custom_theme(self,name,color,theme_id=None):
+        import uuid
+        name=name.strip();color=normalize_color(color)
+        if not 1<=len(name)<=16:raise ValueError('主题名称请输入 1–16 个字。')
+        if any(key!=theme_id and value[0].casefold()==name.casefold() for key,value in THEMES.items()):
+            raise ValueError('这个主题名称已存在，请换一个名称。')
+        if theme_id is not None and theme_id not in THEMES:raise ValueError('主题已不存在，请重新打开。')
+        if theme_id is not None and not theme_id.startswith('custom_'):raise ValueError('内置主题不能修改。')
+        if theme_id is None and len(THEMES)>=56:raise ValueError('最多可保存 50 个自定义主题。')
+        theme_id=theme_id or 'custom_'+uuid.uuid4().hex
+        THEMES[theme_id]=(name,color)
+        self.store.set('custom_themes',[{'id':key,'name':value[0],'color':value[1]} for key,value in THEMES.items() if key.startswith('custom_')])
+        self.render_theme_choices()
+        self.change_theme(theme_id)
+        return theme_id
+
+    def clear_selection(self):
+        self.word_selection.clear()
 
     def notify(self, text):
         self.notice.set(text)
@@ -488,18 +544,36 @@ class App:
             messagebox.showerror('无法读取词库',str(exc))
 
     def selection_changed(self, event=None):
-        count=len(self.tree.selection())
         selected=set(self.tree.selection())
-        row=next((w for w in self.store.words(self.list_library) if str(w[0]) in selected),None) if count==1 else None
+        if not self.multi_select.get() and len(selected)>1:
+            focused=self.tree.focus()
+            self.tree.selection_set(focused if focused in selected else next(iter(self.tree.selection())))
+            selected=set(self.tree.selection())
+        self.select_all_button.configure(state='normal' if self.multi_select.get() else 'disabled')
+        count=len(selected)
+        for item in selected ^ self.painted_selection:
+            if self.tree.exists(item):self.tree.set(item,'select','☑' if item in selected else '☐')
+        self.painted_selection=selected
+        focused=self.tree.focus()
+        item=focused if focused in selected else next(iter(self.tree.selection()),None)
+        row=self.list_rows.get(item)
+        self.selection_count.set(f'已选 {count} / {len(self.list_rows)}' if count else f'未选择 · 共 {len(self.list_rows)} 条')
+        self.selection_count_label.configure(fg=COLORS['accent_text'] if count else COLORS['muted'])
+        self.selection_title.set(f'查看：{row[1]}' if row else '词条详情')
+        self.selection_title_label.configure(fg=COLORS['accent_text'] if row else COLORS['foreground'])
+        self.detail_frame.configure(highlightbackground=COLORS['primary'] if count else COLORS['border'])
         self.list_meaning.configure(state='normal')
         self.list_meaning.delete('1.0','end')
-        self.list_meaning.insert('1.0',row[1]+'\n'+row[2] if row else '选择一个单词查看完整释义。')
+        self.list_meaning.insert('1.0',row[2] if row else '点击一个单词查看完整释义；开启多选模式可批量选择。')
         self.list_meaning.configure(state='disabled')
         for button in self.list_buttons:
             button.configure(state='normal' if count==1 else 'disabled')
         self.delete_button.configure(state='normal' if count else 'disabled',text=f'删除选中（{count}）' if count else '删除选中')
 
     def select_all_visible(self, event=None):
+        if not self.multi_select.get():
+            self.notify('请先开启多选模式，再全选当前结果。')
+            return 'break'
         self.tree.selection_set(self.tree.get_children())
         self.selection_changed()
         return 'break'

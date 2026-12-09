@@ -3,6 +3,7 @@
 MIT licensed. No React runtime or copied upstream implementation is used.
 """
 import sys
+import re
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
@@ -10,7 +11,67 @@ COLORS = {
     'background': '#ffffff', 'foreground': '#18181b', 'muted': '#71717a',
     'subtle': '#fafafa', 'secondary': '#f4f4f5', 'border': '#e4e4e7',
     'primary': '#18181b', 'primary_hover': '#303034', 'ring': '#a1a1aa',
+    'primary_fg': '#ffffff', 'accent_text': '#18181b', 'selection': '#18181b', 'selection_fg': '#ffffff',
 }
+THEMES = {
+    'black': ('经典黑', '#18181b'), 'gray': ('石墨灰', '#52525b'),
+    'blue': ('深海蓝', '#005cb9'), 'indigo': ('英伦靛紫', '#23085a'),
+    'purple': ('明亮紫', '#7716bd'), 'red': ('活力红', '#ea0034'),
+}
+BUILTIN_THEMES = dict(THEMES)
+CURRENT_THEME = 'black'
+
+
+def normalize_color(value):
+    if not isinstance(value,str):raise ValueError('请输入有效颜色编码，例如 #005CB9。')
+    value=value.strip()
+    if value.startswith('#'):value=value[1:]
+    if re.fullmatch(r'[0-9a-fA-F]{3}',value):value=''.join(c*2 for c in value)
+    if not re.fullmatch(r'[0-9a-fA-F]{6}',value):
+        raise ValueError('请输入有效颜色编码，例如 #005CB9。')
+    return '#'+value.lower()
+
+
+def luminance(color):
+    rgb=[int(color[i:i+2],16)/255 for i in (1,3,5)]
+    return sum((v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4)*w for v,w in zip(rgb,(.2126,.7152,.0722)))
+
+
+def foreground_for(color):
+    return '#ffffff' if luminance(color)<=.179 else '#000000'
+
+
+def load_custom_themes(saved):
+    THEMES.clear();THEMES.update(BUILTIN_THEMES)
+    if not isinstance(saved,list):return
+    for item in saved[:50]:
+        try:
+            key=item['id'];name=item['name'].strip();color=normalize_color(item['color'])
+            if not isinstance(key,str) or not key.startswith('custom_') or not 1<=len(name)<=16:continue
+            THEMES[key]=(name,color)
+        except (KeyError,TypeError,AttributeError,ValueError):continue
+
+
+def blend(color, amount, other='#ffffff'):
+    a=[int(color[i:i+2],16) for i in (1,3,5)]
+    b=[int(other[i:i+2],16) for i in (1,3,5)]
+    return '#' + ''.join(f'{round(x*(1-amount)+y*amount):02x}' for x,y in zip(a,b))
+
+
+def set_theme(name):
+    global CURRENT_THEME
+    CURRENT_THEME = name if isinstance(name,str) and name in THEMES else 'black'
+    primary=THEMES[CURRENT_THEME][1]
+    tint=primary if luminance(primary)<.8 else blend(primary,.6,'#18181b')
+    selection=primary if luminance(primary)<.8 else blend(primary,.18,'#18181b')
+    accent=primary if luminance(primary)<.3 else blend(primary,.6,'#000000')
+    COLORS.update(workspace=blend(tint,.975),rail=blend(tint,.94),header=primary,header_fg=foreground_for(primary),
+                  header_muted=blend(foreground_for(primary),.18,primary),selection=selection,selection_fg=foreground_for(selection),primary=primary,primary_hover=blend(primary,.16,'#000000' if foreground_for(primary)=='#ffffff' else '#ffffff'),
+                  ring=accent,primary_fg=foreground_for(primary),accent_text=accent,
+                  secondary=blend(tint,.90),subtle=blend(tint,.97),border=blend(tint,.72))
+    return CURRENT_THEME
+
+
 FONT = 'Microsoft YaHei UI' if sys.platform == 'win32' else ('PingFang SC' if sys.platform == 'darwin' else 'Noto Sans CJK SC')
 
 
@@ -25,6 +86,13 @@ def rounded(canvas, x1, y1, x2, y2, radius=8, **kwargs):
         x2,y2-r, x2,y2, x2-r,y2, x1+r,y2,
         x1,y2, x1,y2-r, x1,y1+r, x1,y1,
         smooth=True, splinesteps=24, **kwargs)
+
+
+def themed(widget,**roles):
+    """Explicit semantic roles avoid ambiguous color matching for white custom themes."""
+    widget.theme_roles=roles
+    widget.configure(**{option:COLORS[token] for option,token in roles.items()})
+    return widget
 
 
 def label(parent, text='', size=10, weight='normal', muted=False, **kwargs):
@@ -118,14 +186,21 @@ class Button(tk.Canvas):
             bg=COLORS['primary_hover'] if self.hover or self.pressed else COLORS['primary']
             if self.variant == 'destructive':
                 bg='#b91c1c' if self.hover or self.pressed else '#dc2626'
-            fg='#ffffff'
+            fg='#ffffff' if self.variant=='destructive' else COLORS['primary_fg']
+        elif self.variant=='header':
+            bg=blend(COLORS['header'],.14,COLORS['header_fg']) if self.hover or self.pressed else COLORS['header']
+            fg=COLORS['header_fg']
+        elif self.variant=='selected':
+            bg,fg=COLORS['selection'],COLORS['selection_fg']
         else:
             bg=COLORS['secondary'] if self.hover or self.pressed or self.variant in ('secondary','selected') else self.cget('bg')
-            fg=COLORS['foreground']
+            fg=COLORS['accent_text'] if self.variant=='selected' else COLORS['foreground']
         if self.disabled:
             bg,fg=COLORS['secondary'],COLORS['muted']
-        outline = COLORS['border'] if self.variant=='outline' else bg
-        if self.focused and not self.disabled: outline=COLORS['ring']
+        outline = COLORS['ring'] if self.variant=='selected' else (COLORS['border'] if self.variant=='outline' else bg)
+        if self.variant=='header':outline=COLORS['header_muted']
+        if primary and self.variant!='destructive' and luminance(bg)>.8:outline=COLORS['border']
+        if self.focused and not self.disabled: outline=COLORS['header_fg'] if self.variant=='header' else COLORS['ring']
         rounded(self,1,1,w-1,h-1,scale(self,7),fill=bg,outline=outline,width=2 if self.focused else 1)
         self.create_text(scale(self,14) if self.anchor=='w' else w/2,h/2,
                          anchor='w' if self.anchor=='w' else 'center',text=self.text,fill=fg,font=self.font)
@@ -149,6 +224,9 @@ class Card(tk.Canvas):
         self.delete('surface')
         rounded(self,1,1,event.width-1,event.height-1,scale(self,10),fill=COLORS['background'],outline=COLORS['border'],tags='surface')
         self.tag_lower('surface')
+        self.delete('accent')
+        self.create_line(scale(self,20),2,event.width-scale(self,20),2,fill=COLORS['border'],width=2,tags='accent')
+        self.tag_lower('accent')
         self.itemconfigure(self.window,width=max(1,event.width-2*self.pad),height=max(1,event.height-2*self.pad))
 
 
@@ -157,9 +235,9 @@ class Input(tk.Frame):
         super().__init__(parent,bg=COLORS['background'],highlightbackground=COLORS['border'],highlightcolor=COLORS['ring'],highlightthickness=1,bd=0)
         self.entry=tk.Entry(self,textvariable=textvariable,width=width,font=(FONT,10),relief='flat',bd=0,
                             bg=COLORS['background'],fg=COLORS['foreground'],insertbackground=COLORS['foreground'],
-                            selectbackground=COLORS['primary'],selectforeground='white')
+                            selectbackground=COLORS['primary'],selectforeground=COLORS['primary_fg'])
         self.entry.pack(fill='both',expand=True,padx=scale(self,10),pady=scale(self,8))
-        self.entry.bind('<FocusIn>',lambda e:self.configure(highlightbackground=COLORS['foreground']))
+        self.entry.bind('<FocusIn>',lambda e:self.configure(highlightbackground=COLORS['ring']))
         self.entry.bind('<FocusOut>',lambda e:self.configure(highlightbackground=COLORS['border']))
 
     def get(self): return self.entry.get()
@@ -169,13 +247,14 @@ class Input(tk.Frame):
 
 class ScrollPage(tk.Frame):
     def __init__(self,parent):
-        super().__init__(parent,bg=COLORS['background'])
-        self.canvas=tk.Canvas(self,bg=COLORS['background'],highlightthickness=0,bd=0)
+        super().__init__(parent,bg=COLORS['workspace'])
+        themed(self,background='workspace')
+        self.canvas=themed(tk.Canvas(self,highlightthickness=0,bd=0),background='workspace')
         self.scroll=ttk.Scrollbar(self,orient='vertical',command=self.canvas.yview)
         self.scroll.pack(side='right',fill='y')
         self.canvas.pack(fill='both',expand=True)
         self.canvas.configure(yscrollcommand=self.scroll.set)
-        self.body=tk.Frame(self.canvas,bg=COLORS['background'],padx=scale(self,28),pady=scale(self,24))
+        self.body=themed(tk.Frame(self.canvas,padx=scale(self,28),pady=scale(self,24)),background='workspace')
         self.window=self.canvas.create_window(0,0,anchor='nw',window=self.body)
         self.canvas.bind('<Configure>',lambda e:self.canvas.itemconfigure(self.window,width=e.width))
         self.body.bind('<Configure>',lambda e:self.canvas.configure(scrollregion=self.canvas.bbox('all')))
@@ -212,7 +291,7 @@ def install_theme(root):
     style.layout('Shell.TNotebook.Tab',[])
     style.configure('Treeview',background='white',fieldbackground='white',foreground=COLORS['foreground'],
                     rowheight=scale(root,42),borderwidth=0,lightcolor='white',darkcolor='white',font=(FONT,10))
-    style.map('Treeview',background=[('selected',COLORS['secondary'])],foreground=[('selected',COLORS['foreground'])])
+    style.map('Treeview',background=[('selected',COLORS['selection'])],foreground=[('selected',COLORS['selection_fg'])])
     style.configure('Treeview.Heading',background=COLORS['subtle'],foreground=COLORS['muted'],
                     font=(FONT,9),padding=(12,12),relief='flat',borderwidth=0)
     style.map('Treeview.Heading',background=[('active',COLORS['secondary'])])
@@ -230,3 +309,60 @@ def install_theme(root):
 
     style.layout('Vertical.TScrollbar', [('Vertical.Scrollbar.trough', {'sticky':'ns', 'children':[('Vertical.Scrollbar.thumb', {'expand':1,'sticky':'nswe'})]})])
     style.layout('Horizontal.TScrollbar', [('Horizontal.Scrollbar.trough', {'sticky':'we', 'children':[('Horizontal.Scrollbar.thumb', {'expand':1,'sticky':'nswe'})]})])
+
+
+class ThemeSwatch(Button):
+    def __init__(self,parent,name,command):
+        self.theme_name=name
+        super().__init__(parent,text=THEMES[name][0],command=command,width=150,anchor='w')
+
+    def draw(self):
+        if not hasattr(self,'font'):return
+        self.delete('all')
+        w,h=self.winfo_width(),self.winfo_height()
+        if w<2 or h<2:return
+        chosen=self.theme_name==CURRENT_THEME
+        rounded(self,1,1,w-1,h-1,scale(self,8),fill=COLORS['secondary'] if chosen else 'white',
+                outline=COLORS['primary'] if chosen or self.focused else COLORS['border'],width=2 if chosen or self.focused else 1)
+        x=scale(self,19);r=scale(self,7)
+        self.create_oval(x-r,h/2-r,x+r,h/2+r,fill=THEMES[self.theme_name][1],outline='#c4c4ca')
+        name=THEMES[self.theme_name][0];suffix=' ✓' if chosen else ''
+        while len(name)>1 and self.font.measure(name+suffix)>w-scale(self,46):name=name[:-1]
+        if name!=THEMES[self.theme_name][0]:name=name[:-1]+'…'
+        self.create_text(scale(self,35),h/2,text=name+suffix,font=self.font,anchor='w',fill=COLORS['foreground'])
+
+
+class Logo(tk.Canvas):
+    """Fixed brand asset, independent of application theme tokens."""
+    def __init__(self,parent,size=36):
+        from pathlib import Path
+        super().__init__(parent,width=scale(parent,size),height=scale(parent,size),
+                         bg=parent.cget('bg'),highlightthickness=0,takefocus=False)
+        self.image=tk.PhotoImage(file=str(Path(__file__).parent/'assets'/'icon.png'))
+        self.configure(width=max(scale(parent,size),self.image.width()),height=max(scale(parent,size),self.image.height()))
+        self.bind('<Configure>',self.draw)
+
+    def draw(self,event=None):
+        self.delete('all')
+        self.create_image(self.winfo_width()/2,self.winfo_height()/2,image=self.image)
+
+
+def repaint_theme(root,old):
+    from types import SimpleNamespace
+    mapping={old[key].lower():COLORS[key] for key in ('subtle','secondary','border','primary','primary_hover','ring','workspace','rail','header','header_fg','header_muted')}
+    install_theme(root)
+    def visit(widget):
+        if getattr(widget,'theme_static',False):return
+        options=set(widget.keys())
+        changes={}
+        for option in ('background','highlightbackground','highlightcolor','selectbackground'):
+            if option in options:
+                value=str(widget.cget(option)).lower()
+                if value in mapping and not (option=='background' and value==old['background']):changes[option]=mapping[value]
+        if isinstance(widget,tk.Entry) and 'selectforeground' in options:changes['selectforeground']=COLORS['primary_fg']
+        changes.update({option:COLORS[token] for option,token in getattr(widget,'theme_roles',{}).items()})
+        if changes:widget.configure(**changes)
+        if isinstance(widget,Card):widget._resize(SimpleNamespace(width=widget.winfo_width(),height=widget.winfo_height()))
+        if isinstance(widget,Button):widget.draw()
+        for child in widget.winfo_children():visit(child)
+    visit(root)

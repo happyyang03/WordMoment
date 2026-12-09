@@ -23,4 +23,4 @@ wordmoment = "wordmoment.app:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-wordmoment = ["data/v2/*"]
+wordmoment = ["data/v2/*", "assets/*"]

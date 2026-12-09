@@ -20,7 +20,7 @@ def run():
             assert len(app.available_libraries)==4
             assert all(lib.is_default for lib in app.available_libraries)
             assert len(app.entries)==2
-            assert app.tree['columns']==('word','meaning','state')
+            assert app.tree['columns']==('select','word','meaning','state')
             assert not hasattr(app,'pos_label')
             app.preview();root.update()
             assert app.card.winfo_viewable()
@@ -36,6 +36,7 @@ def run():
             app.add_one();root.update()
             assert manager.read(lib)==[('sample','n. 示例\nvt. 示范\nadj. 示例的')]
             assert not (lib.directory/'backups').exists()
+            app.multi_select.set(True)
             app.search.set('sample');app.refresh_list();app.select_all_visible();root.update()
             assert '\nvt. 示范' in app.list_meaning.get('1.0','end')
             app.library_choice.set(lib.name);app.select_library();app.preview();root.update()
