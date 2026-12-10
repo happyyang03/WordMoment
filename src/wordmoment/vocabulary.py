@@ -14,6 +14,9 @@ import unicodedata
 import uuid
 import zipfile
 from .meanings import normalize_meaning
+from .config import BACKUP_RETENTION
+from .concurrency import exclusive_file_lock
+from .maintenance import prune_backups
 
 HEADER = ('english', 'meaning')
 DEFAULT = '默认词库'
@@ -59,16 +62,17 @@ def tsv_bytes(rows):
 def atomic_write(path, content):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix='.writing-', dir=path.parent)
-    try:
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        if Path(temporary).exists():
-            Path(temporary).unlink()
+    with exclusive_file_lock(path.parent / '.lock'):
+        fd, temporary = tempfile.mkstemp(prefix='.writing-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'wb') as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            if Path(temporary).exists():
+                Path(temporary).unlink()
 
 
 def valid_name(name):
@@ -370,6 +374,7 @@ class LibraryManager:
             atomic_write(original, data)
         path = folder / (datetime.now().strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:8] + '.tsv')
         atomic_write(path, data)
+        prune_backups(folder, BACKUP_RETENTION)
         return path
 
     def add_word(self, ident, row):

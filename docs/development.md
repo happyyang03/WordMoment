@@ -36,3 +36,24 @@ python tests/gui_theme_selection.py 检查真实鼠标和键盘事件、主题�
 ## 独立界面与浮卡字号
 
 ui.app_font 按每个 Tk 根窗口缓存命名字体，以 10 磅为界面基准，动态更新时直接调整字体及按钮尺寸和列表行高，避免重建控件丢失输入。切换主题、新建弹窗继续使用当前字号；弹窗按大字号适当增加尺寸。浮卡英文/释义和操作按钮使用独立像素字号，避免被界面字号叠加；标题绑定 accent_text 语义角色跟随主题。
+
+## 后端基础结构（后续封装准备）
+
+本轮只调整非 UI 的后端结构，界面、词库格式、数据库表语义与外部行为保持不变；不做 EXE 打包。
+
+| 模块 | 职责 |
+| --- | --- |
+| `config.py` | 集中路径与环境变量解析，显式传入 platform/home/environ 便于测试 |
+| `domain.py` | 选词候选过滤与权重公式，纯函数、无 IO |
+| `migrations.py` | schema 版本化迁移，`schema_meta` 记录版本；旧三列索引清理逻辑迁入 |
+| `repositories.py` | `ProgressRepository` 承载原 `Store` 的 SQLite 逻辑；`app.Store` 保留为兼容子类 |
+| `concurrency.py` | 单实例锁与词库文件排他锁（Windows msvcrt / POSIX fcntl） |
+| `maintenance.py` | 备份轮换、事件保留期、按日聚合表；默认不删除任何历史数据 |
+| `services.py` | `MaintenanceService` 后端入口，供后续设置页或托盘菜单调用 |
+| `logging_setup.py` | 轮转日志与脱敏诊断摘要，日志写入应用数据目录 |
+
+兼容约束：`wordmoment.app.Store`、`parse_words`、`data_dir`、`library_dir` 保持原有符号；`wordmoment.vocabulary.os.replace` 的调用位置未移动，既有 patch 路径全部有效。
+
+基础能力默认参数在 `config.py`：`BACKUP_RETENTION=20`、`EVENT_RETENTION_DAYS=0`（不自动清理）、`LOG_RETENTION=3`。启动入口 `main()` 现在会初始化日志并申请单实例锁；异常写入日志后仍弹出错误框。
+
+验证：`python -m unittest discover -s tests -v`（32 项通过）、`tests/gui_v2.py`、`tests/gui_display.py` 均通过。

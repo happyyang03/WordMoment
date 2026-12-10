@@ -3,7 +3,7 @@ import csv
 import hashlib
 import ctypes
 import io
-import json
+import logging
 import os
 from pathlib import Path
 import random
@@ -12,13 +12,17 @@ import sys
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from . import config
 from .views import build_ui, build_floating
 from .ui import FONT, apply_ui_font_size, COLORS, THEMES, ThemeSwatch, set_theme, repaint_theme, load_custom_themes, normalize_color
 from .vocabulary import LibraryManager
+from .repositories import ProgressRepository as _ProgressRepository
+from .services import MaintenanceService
+from .logging_setup import configure_logging
+from .concurrency import SingleInstance
 from .import_dialogs import NewLibraryDialog, ImportDialog, DeleteDialog
 
-APP_NAME = '词刻'
-APP_ID = 'WordMoment'
+APP_NAME, APP_ID = config.APP_NAME, config.APP_ID
 ROOT = Path(__file__).resolve().parent
 
 
@@ -37,32 +41,12 @@ def enable_dpi_awareness():
 
 
 def data_dir():
-    # Preserve explicit overrides and existing databases from the previous name.
-    override = os.environ.get('WORDMOMENT_DATA') or os.environ.get('DESKTOP_WORDS_DATA')
-    if override:
-        return Path(override).expanduser()
-    if sys.platform == 'win32':
-        base = Path(os.environ.get('LOCALAPPDATA', str(Path.home())))
-        current, legacy = base / APP_ID, base / 'DesktopWords'
-    elif sys.platform == 'darwin':
-        base = Path.home() / 'Library' / 'Application Support'
-        current, legacy = base / APP_ID, base / 'DesktopWords'
-    else:
-        base = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share')))
-        current, legacy = base / 'wordmoment', base / 'desktop-words'
-    if (current / 'words.sqlite3').is_file():
-        return current
-    if (legacy / 'words.sqlite3').is_file():
-        return legacy
-    return current
+    # 兼容包装：显式传入 app 模块的 sys/Path，保证既有 patch 路径有效。
+    return config.resolve_data_dir(sys.platform, lambda: Path.home(), os.environ)
 
 
 def library_dir():
-    override = os.environ.get('WORDMOMENT_LIBRARIES')
-    if override:
-        return Path(override).expanduser()
-    project = ROOT.parents[1]
-    return project / '词库' if (project / 'pyproject.toml').is_file() else data_dir() / '词库'
+    return config.resolve_library_dir(ROOT.parents[1], os.environ, data_dir())
 
 
 def parse_words(text, delimiter=None):
@@ -76,135 +60,18 @@ def parse_words(text, delimiter=None):
     return report.rows
 
 
-class Store:
+class Store(_ProgressRepository):
+    """兼容层：保持 wordmoment.app.Store 的既有导入路径与随机源。"""
+
     def __init__(self, path):
-        self.path = Path(path)
-        self.db = sqlite3.connect(path)
-        self.db.create_function('casefold', 1, lambda text: str(text).strip().casefold() if text is not None else None, deterministic=True)
-        # One-time deletion of the old three-column index; keep historical exposure counts.
-        columns={row[1] for row in self.db.execute('PRAGMA table_info(words)')}
-        if 'pos' in columns:
-            with self.db:
-                self.db.execute('DROP TABLE words')
-                tables={r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                if 'library_members' in tables:self.db.execute('DELETE FROM library_members')
-                if 'events' in tables:self.db.execute('UPDATE events SET word_id=-abs(word_id) WHERE word_id>0')
-
-        self.db.executescript('''
-            CREATE TABLE IF NOT EXISTS words (
-                id INTEGER PRIMARY KEY, english TEXT, meaning TEXT,
-                key TEXT UNIQUE);
-            CREATE TABLE IF NOT EXISTS events (
-                id INTEGER PRIMARY KEY, word_id INTEGER, day TEXT, at TEXT);
-            CREATE INDEX IF NOT EXISTS events_word_id ON events(word_id);
-            CREATE TABLE IF NOT EXISTS word_state (
-                english TEXT PRIMARY KEY, mastered INTEGER DEFAULT 0, priority INTEGER DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS library_members (
-                library_id TEXT, word_id INTEGER, PRIMARY KEY(library_id,word_id));
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-        ''')
-        self.event_columns={row[1] for row in self.db.execute('PRAGMA table_info(events)')}
-
-    def add(self, rows):
-        before = self.db.total_changes
-        with self.db:
-            self.db.executemany('INSERT OR IGNORE INTO words(english,meaning,key) VALUES(?,?,?)',
-                                [(*r, json.dumps([s.casefold() for s in r], ensure_ascii=False)) for r in rows])
-        return self.db.total_changes - before
-
-    def words(self, library_id=None):
-        if library_id is None:
-            return self.db.execute('SELECT id,english,meaning FROM words').fetchall()
-        return self.db.execute('SELECT w.id,w.english,w.meaning FROM words w JOIN library_members m ON m.word_id=w.id WHERE m.library_id=?', (library_id,)).fetchall()
-
-    def sync_library(self, library_id, rows):
-        prepared = [(*r, json.dumps([v.casefold() for v in r], ensure_ascii=False)) for r in rows]
-        with self.db:
-            self.db.executemany('INSERT OR IGNORE INTO words(english,meaning,key) VALUES(?,?,?)', prepared)
-            self.db.execute('DELETE FROM library_members WHERE library_id=?', (library_id,))
-            self.db.executemany('INSERT OR IGNORE INTO library_members(library_id,word_id) SELECT ?,id FROM words WHERE key=?', [(library_id,r[2]) for r in prepared])
-
-    def retain_libraries(self, identifiers):
-        with self.db:
-            if identifiers:
-                placeholders = ','.join('?' for _ in identifiers)
-                self.db.execute(f'DELETE FROM library_members WHERE library_id NOT IN ({placeholders})', identifiers)
-            else:
-                self.db.execute('DELETE FROM library_members')
-
-    def state(self, english):
-        row = self.db.execute('SELECT mastered,priority FROM word_state WHERE english=?',
-                              (english.casefold(),)).fetchone()
-        return row or (0, 0)
-
-    def mark(self, word_id, field, value):
-        if field not in ('mastered', 'priority'):
-            raise ValueError('无效状态')
-        english = self.db.execute('SELECT english FROM words WHERE id=?', (word_id,)).fetchone()[0].casefold()
-        with self.db:
-            self.db.execute('INSERT OR IGNORE INTO word_state(english) VALUES(?)', (english,))
-            self.db.execute(f'UPDATE word_state SET {field}=? WHERE english=?', (int(bool(value)), english))
-
-    def annotated(self, library_id=None):
-        query = """SELECT w.id,w.english,w.meaning,
-            COALESCE(s.mastered,0),COALESCE(s.priority,0) FROM words w
-            LEFT JOIN word_state s ON s.english=casefold(w.english)"""
-        if library_id is not None:
-            return self.db.execute(query + ' WHERE w.id IN (SELECT word_id FROM library_members WHERE library_id=?)', (library_id,)).fetchall()
-        return self.db.execute(query).fetchall()
-
-    def candidates(self, last_id=None, library_id=None):
-        words = [w for w in self.annotated(library_id) if not w[3]]
-        return [w for w in words if w[0] != last_id] or words
-
-    def choose(self, last_id=None, library_id=None):
-        words = self.candidates(last_id, library_id)
-        if not words:return None
-        where="e.kind='display'" if 'kind' in self.event_columns else '1'
-        if 'english' in self.event_columns:
-            shown=dict(self.db.execute(f'SELECT COALESCE(e.english,casefold(w.english)),COUNT(*) FROM events e LEFT JOIN words w ON w.id=e.word_id WHERE {where} GROUP BY 1'))
-            counts=[shown.get(w[1].casefold(),0) for w in words]
-        else:
-            shown=dict(self.db.execute(f'SELECT e.word_id,COUNT(*) FROM events e WHERE {where} GROUP BY e.word_id'))
-            counts=[shown.get(w[0],0) for w in words]
-        weights=[(3 if w[4] else 1)/(1+count) for w,count in zip(words,counts)]
-        return random.choices(words,weights=weights,k=1)[0]
-
-    def record(self, word_id):
-        fields=['word_id','day','at']
-        values=[word_id,time.strftime('%Y-%m-%d'),time.strftime('%Y-%m-%d %H:%M:%S')]
-        if 'english' in self.event_columns:
-            row=self.db.execute('SELECT english FROM words WHERE id=?',(word_id,)).fetchone()
-            if row is None:return
-            fields.append('english');values.append(row[0].strip().casefold())
-        if 'kind' in self.event_columns:fields.append('kind');values.append('display')
-        with self.db:
-            self.db.execute('INSERT INTO events('+','.join(fields)+') VALUES('+','.join('?' for _ in fields)+')',values)
-
-    def stats(self):
-        where="kind='display'" if 'kind' in self.event_columns else '1'
-        identity="COALESCE(english,(SELECT casefold(w.english) FROM words w WHERE w.id=events.word_id),'legacy:' || word_id)" if 'english' in self.event_columns else 'word_id'
-        total,unique=self.db.execute(f'SELECT COUNT(*),COUNT(DISTINCT {identity}) FROM events WHERE {where}').fetchone()
-        today,today_unique=self.db.execute(f'SELECT COUNT(*),COUNT(DISTINCT {identity}) FROM events WHERE {where} AND day=?',(time.strftime('%Y-%m-%d'),)).fetchone()
-        return today,today_unique,total,unique
-
-    def get(self, key, default):
-        row = self.db.execute('SELECT value FROM settings WHERE key=?', (key,)).fetchone()
-        return json.loads(row[0]) if row else default
-
-    def set(self, key, value):
-        self.set_many({key:value})
-
-    def set_many(self,values):
-        with self.db:
-            self.db.executemany('INSERT OR REPLACE INTO settings VALUES(?,?)',
-                                [(key,json.dumps(value)) for key,value in values.items()])
+        super().__init__(path, rng=random)
 
 
 class App:
     def __init__(self, root, store, libraries=None):
         self.root, self.store = root, store
         self.libraries = libraries or LibraryManager(library_dir(), ROOT / 'data' / 'v2')
+        self.maintenance = MaintenanceService(store, self.libraries)
         library_warnings = self.libraries.synchronize(store)
         self.available_libraries = self.libraries.libraries()
         if not self.available_libraries:
@@ -749,17 +616,24 @@ class App:
 def main():
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True)
+    configure_logging(folder)
+    instance = SingleInstance(folder)
+    if not instance.acquire():
+        messagebox.showerror(APP_NAME, '词刻已在运行，请勿重复启动。')
+        return
     store = Store(folder / 'words.sqlite3')
     enable_dpi_awareness()
     root = tk.Tk()
     try:
         App(root, store)
+        root.mainloop()
     except (OSError, ValueError, sqlite3.Error) as exc:
+        logging.getLogger(__name__).exception('启动或运行失败')
         messagebox.showerror('词库启动失败', str(exc))
         store.db.close()
         root.destroy()
-        return
-    root.mainloop()
+    finally:
+        instance.release()
 
 
 if __name__ == '__main__':
