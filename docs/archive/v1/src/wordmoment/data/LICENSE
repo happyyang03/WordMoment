@@ -1,4 +1,4 @@
-The bundled default.tsv is derived from ECDICT, under MIT.
+The historical default.tsv was derived from ECDICT, under MIT.
 See ECDICT-LICENSE for the complete upstream license and copyright notice.
 See SOURCES.md and coverage.json for provenance and processing details.
 Editorial POS annotations and conversion tools use the project MIT license.

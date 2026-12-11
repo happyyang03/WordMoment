@@ -1,4 +1,4 @@
-"""Stable TSV vocabulary files, import inspection and recoverable default edits."""
+"""Read-only bundled vocabularies, personal TSV libraries and file export."""
 from dataclasses import dataclass, field
 import csv
 from datetime import datetime
@@ -13,10 +13,9 @@ import tempfile
 import unicodedata
 import uuid
 import zipfile
+import weakref
 from .meanings import normalize_meaning
-from .config import BACKUP_RETENTION
 from .concurrency import exclusive_file_lock
-from .maintenance import prune_backups
 
 HEADER = ('english', 'meaning')
 DEFAULT = '默认词库'
@@ -81,7 +80,7 @@ def valid_name(name):
         raise ValueError('词库名称须为 1–60 个字符，不能以下划线或点开头，也不能以点结尾。')
     if any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name):
         raise ValueError('名称不能包含路径分隔符或 <>:"/\\|?* 等字符。')
-    if name.casefold() in {'_reports', '_backups'} or re.match(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)', name, re.I):
+    if name.casefold() in {'_reports', '_backups', '全部词库'} or re.match(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)', name, re.I):
         raise ValueError('这个名称被系统保留，请使用其他名称。')
     return name
 
@@ -225,10 +224,11 @@ class Library:
     name: str
     directory: Path
     is_default: bool = False
+    source_path: Path | None = None
 
     @property
     def path(self):
-        return self.directory / 'words.tsv'
+        return self.source_path or self.directory / 'words.tsv'
 
 
 class LibraryManager:
@@ -237,6 +237,7 @@ class LibraryManager:
         self.root,self.seed=Path(directory),Path(seed)
         self.root.mkdir(parents=True,exist_ok=True)
         self.warnings=[]
+        self._synced = weakref.WeakKeyDictionary()
         if self.seed.is_dir():
             catalog=json.loads((self.seed/'catalog.json').read_text(encoding='utf-8'))
             if catalog.get('schema_version')!=2:raise ValueError('请检查初始词库的格式版本。')
@@ -244,14 +245,11 @@ class LibraryManager:
         else:
             self.builtins={'default':(DEFAULT,self.seed)}
         self.default_id=next(iter(self.builtins))
-        for ident,(name,path) in self.builtins.items():
-            if not (self.root/name).exists():
-                report=inspect_file(path,name)
-                if not report.ok:raise ValueError('初始词库错误：'+report.text())
-                self._create(name,report.rows,library_id=ident)
 
     def _create(self, name, rows, library_id=None):
         name = valid_name(name)
+        if name in {item[0] for item in self.builtins.values()}:
+            raise ValueError('该名称用于默认词库，请为个人词库使用其他名称。')
         if any(p.name.casefold() == name.casefold() for p in self.root.iterdir()):
             raise ValueError('词库名称已存在，请换一个名称；不会覆盖已有文件。')
         target = self.root / name
@@ -268,7 +266,9 @@ class LibraryManager:
         return Library(info['id'], name, target, info['id'] in self.builtins)
 
     def libraries(self):
-        result, warnings, ids = [], [], set()
+        result = [Library(ident, name, path.parent, True, path)
+                  for ident, (name, path) in self.builtins.items()]
+        warnings, ids = [], set(self.builtins)
         for directory in sorted(self.root.iterdir(), key=lambda p: p.name):
             if not directory.is_dir() or directory.name.startswith(('.', '_')):
                 continue
@@ -276,15 +276,24 @@ class LibraryManager:
                 if directory.is_symlink():
                     raise ValueError('不读取链接目录。')
                 info = json.loads((directory / 'meta.json').read_text(encoding='utf-8'))
+                if not isinstance(info, dict):
+                    raise ValueError('meta.json 应为包含词库信息的对象。')
                 if info.get('schema_version') != 2:
                     raise ValueError('未知词库格式版本，不会自动改写文件。')
                 ident = info['id']
+                if not isinstance(ident, str) or not ident:
+                    raise ValueError('词库标识不能为空。')
+                name = directory.name
+                # 保留已有可编辑词库文件，作为个人副本显示，不覆盖用户内容。
+                if ident in self.builtins and directory.name == self.builtins[ident][0]:
+                    ident = 'legacy_personal_' + ident
+                    name += '（个人副本）'
                 if not isinstance(ident, str) or not ident or ident in ids:
                     raise ValueError('词库标识为空或重复。')
                 if ident in self.builtins and directory.name != self.builtins[ident][0]:
                     raise ValueError('系统词库的标识和目录不匹配。')
                 ids.add(ident)
-                result.append(Library(ident, directory.name, directory, ident in self.builtins))
+                result.append(Library(ident, name, directory, False))
             except (OSError, ValueError, KeyError) as exc:
                 warnings.append(f'{directory.name}：{exc}')
         self.warnings = warnings
@@ -305,8 +314,39 @@ class LibraryManager:
     def create_empty(self, name):
         return self._create(name, [])
 
-    def delete_words(self, ident, selected, expected_sha256):
+    def editable(self, ident):
         library = self.get(ident)
+        if library.is_default:
+            raise ValueError('默认词库只读，请新建个人词库后添加或导入。')
+        return library
+
+    def export(self, ident, destination):
+        library = self.get(ident)
+        destination = Path(destination).resolve()
+        suffix = destination.suffix.lower()
+        if suffix not in ('.csv', '.tsv'):
+            raise ValueError('请选择 CSV 或 TSV 导出格式。')
+        protected = [self.root.resolve()]
+        if self.seed.is_dir():
+            protected.append(self.seed.resolve())
+        if any(destination == p or p in destination.parents for p in protected) or destination == library.path.resolve():
+            raise ValueError('请导出到词库目录之外，避免覆盖词库文件。')
+        rows = self.read(library)
+        if suffix == '.csv':
+            out = io.StringIO(newline='')
+            writer = csv.writer(out, lineterminator='\n')
+            writer.writerow(HEADER)
+            writer.writerows(rows)
+            data = out.getvalue().encode('utf-8-sig')
+        else:
+            data = tsv_bytes(rows)
+        if library.is_default and (self.seed / 'LICENSE').is_file():
+            atomic_write(Path(str(destination) + '.LICENSE.txt'), (self.seed / 'LICENSE').read_bytes())
+        atomic_write(destination, data)
+        return len(rows)
+
+    def delete_words(self, ident, selected, expected_sha256):
+        library = self.editable(ident)
         with exclusive_file_lock(library.path):
             if hashlib.sha256(library.path.read_bytes()).hexdigest() != expected_sha256:
                 raise ValueError('词库已变化，请重新选择要删除的单词。')
@@ -323,7 +363,7 @@ class LibraryManager:
     def inspect(self, path, name='', mode='new', target_id=None):
         if mode not in ('new', 'existing'):
             raise ValueError('未知导入模式。')
-        target = self.get(target_id) if mode == 'existing' else None
+        target = self.editable(target_id) if mode == 'existing' else None
         report = inspect_file(path, target.name if target else name, latest=True)
         report.mode = mode
         if target:
@@ -354,7 +394,7 @@ class LibraryManager:
             raise ValueError('文件已变化，请重新选择文件。')
         if report.mode == 'new':
             return self._create(report.name, report.rows)
-        library = self.get(report.target_id)
+        library = self.editable(report.target_id)
         with exclusive_file_lock(library.path):
             if hashlib.sha256(library.path.read_bytes()).hexdigest() != report.target_sha256:
                 raise ValueError('词库已变化，请重新选择文件，避免覆盖最近的修改。')
@@ -366,21 +406,11 @@ class LibraryManager:
         return library
 
     def backup_library(self, library):
-        if not library.is_default:
-            return None
-        folder = library.directory / 'backups'
-        folder.mkdir(exist_ok=True)
-        data = library.path.read_bytes()
-        original = folder / 'original.tsv'
-        if not original.exists():
-            atomic_write(original, data)
-        path = folder / (datetime.now().strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:8] + '.tsv')
-        atomic_write(path, data)
-        prune_backups(folder, BACKUP_RETENTION)
-        return path
+        self.editable(library.id)
+        return None
 
     def add_word(self, ident, row):
-        lib = self.get(ident)
+        lib = self.editable(ident)
         report = ImportReport('', lib.name)
         clean_rows([(1, row)], report)
         if not report.ok:
@@ -395,31 +425,27 @@ class LibraryManager:
         return added + updated, backup
 
     def reset_default(self, ident=None):
-        ident=ident or self.default_id
-        if ident not in self.builtins:raise ValueError('只有系统词库支持恢复。')
-        library=self.get(ident)
-        original=library.directory/'backups'/'original.tsv'
-        source=original if original.exists() else self.builtins[ident][1]
-        report=inspect_file(source,library.name,allow_empty=True)
-        if report.errors:raise ValueError('备份不可用，未修改当前词库。')
-        with exclusive_file_lock(library.path):
-            if not original.exists():atomic_write(original,tsv_bytes(report.rows))
-            backup=self.backup_library(library)
-            atomic_write(library.path,tsv_bytes(report.rows))
-        return backup
+        raise ValueError('默认词库只读，无需恢复。')
 
     def synchronize(self, store):
         libraries = self.libraries()
         issues = list(self.warnings)
         valid = []
+        synced = self._synced.setdefault(store, {})
         for lib in libraries:
             try:
-                rows = self.read(lib)
-                store.sync_library(lib.id, rows)
+                digest = hashlib.sha256(lib.path.read_bytes()).hexdigest()
+                if synced.get(lib.id) != digest:
+                    rows = self.read(lib)
+                    store.sync_library(lib.id, rows)
+                    synced[lib.id] = digest
                 valid.append(lib.id)
             except (OSError, ValueError) as exc:
+                synced.pop(lib.id, None)
                 # Hide a broken library from display without altering its file or progress.
                 issues.append(f'{lib.name}：{exc}')
         store.retain_libraries(valid)
+        for ident in set(synced) - set(valid):
+            del synced[ident]
         self.warnings = issues
         return issues

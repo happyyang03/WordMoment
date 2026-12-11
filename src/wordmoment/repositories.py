@@ -1,7 +1,4 @@
-"""进度仓储：SQLite 索引、曝光事件、标记与设置。
-
-从 app.py 抽取，保持方法签名与行为不变；app.Store 作为兼容层再导出。
-"""
+"""SQLite 词条索引、展示记录、标记与设置。"""
 import json
 from pathlib import Path
 import random
@@ -91,7 +88,7 @@ class ProgressRepository:
             self.db.execute(f'UPDATE word_state SET {field}=? WHERE english=?',
                             (int(bool(value)), english))
 
-    def annotated(self, library_id=None):
+    def annotated(self, library_id=None, listed_only=False):
         query = """SELECT w.id,w.english,w.meaning,
             COALESCE(s.mastered,0),COALESCE(s.priority,0) FROM words w
             LEFT JOIN word_state s ON s.english=casefold(w.english)"""
@@ -100,7 +97,16 @@ class ProgressRepository:
                 query + ' WHERE w.id IN '
                 '(SELECT word_id FROM library_members WHERE library_id=?)',
                 (library_id,)).fetchall()
+        if listed_only:
+            query += ' WHERE EXISTS (SELECT 1 FROM library_members m WHERE m.word_id=w.id)'
         return self.db.execute(query).fetchall()
+
+    def word_sources(self):
+        result = {}
+        for word_id, library_id in self.db.execute(
+                'SELECT word_id,library_id FROM library_members ORDER BY library_id'):
+            result.setdefault(word_id, []).append(library_id)
+        return result
 
     def candidates(self, last_id=None, library_id=None):
         return domain.active_candidates(self.annotated(library_id), last_id)

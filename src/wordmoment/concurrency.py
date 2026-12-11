@@ -1,7 +1,4 @@
-"""并发安全：单实例控制与词库文件锁。
-
-不依赖第三方包；后续封装为 EXE 时无需修改即可复用。
-"""
+"""单实例控制与词库文件锁。"""
 import os
 import errno
 from contextlib import contextmanager
@@ -43,7 +40,7 @@ def _pid_alive(pid):
 class SingleInstance:
     """进程生命周期内持有内核锁，退出或崩溃后由操作系统释放。
 
-    PID 和心跳仅用于诊断，休眠或线程停顿不会导致重复实例。
+    PID 和心跳仅用于诊断，不参与锁的抢占判定。
     """
 
     def __init__(self, folder):

@@ -16,7 +16,7 @@ class WordSelection:
     def mode_changed(self,*args):
         enabled=self.multi.get()
         self.tree.configure(selectmode='extended' if enabled else 'browse',
-                            displaycolumns=('select','word','meaning','state') if enabled else ('word','meaning','state'))
+                            displaycolumns=('select','word','meaning','source','state') if enabled else ('word','meaning','source','state'))
         selected=self.tree.selection()
         if not enabled and selected:
             focus=self.tree.focus()

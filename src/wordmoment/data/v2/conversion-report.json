@@ -2,106 +2,41 @@
   {
     "id": "cet4",
     "name": "四级英语",
-    "source": "四级词汇表-乱序.doc",
-    "source_sha256": "b4d89ccff009120d1729a7b7e6a7162a4165c6be5afd5575e5a7beb0be23d997",
-    "source_records": 4428,
-    "words": 4424,
-    "duplicates_merged": 4,
-    "issues": [],
-    "editorial_corrections": [],
-    "incomplete_source": [],
-    "unclassified": [
-      "Marxism"
-    ],
-    "no_pos_prefix": 1
+    "source": "https://github.com/skywind3000/ECDICT",
+    "commit": "39cfb9672c0906b63569e0453c2e6abfb9ab182a",
+    "source_sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+    "tag": "cet4",
+    "words": 3849,
+    "rejected": []
   },
   {
     "id": "cet6",
     "name": "六级英语",
-    "source": "六级词汇表-乱序.doc",
-    "source_sha256": "0ead3bf5f4a4165ad497aef0106f705d0540706d6463128b5172aae8f9d14eac",
-    "source_records": 5523,
-    "words": 5518,
-    "duplicates_merged": 5,
-    "issues": [],
-    "editorial_corrections": [],
-    "incomplete_source": [],
-    "unclassified": [
-      "Marxism"
-    ],
-    "no_pos_prefix": 1
+    "source": "https://github.com/skywind3000/ECDICT",
+    "commit": "39cfb9672c0906b63569e0453c2e6abfb9ab182a",
+    "source_sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+    "tag": "cet6",
+    "words": 5407,
+    "rejected": []
   },
   {
     "id": "postgraduate",
     "name": "考研英语",
-    "source": "考研英语词汇乱序版.docx",
-    "source_sha256": "d17dc98851e0045da6d67df8d7acc9c5ea132031e3a13ec0cb24f77ad3053cc4",
-    "source_records": 5493,
-    "words": 5490,
-    "duplicates_merged": 3,
-    "issues": [],
-    "editorial_corrections": [],
-    "incomplete_source": [],
-    "unclassified": [
-      "sophomore",
-      "they",
-      "cue"
-    ],
-    "no_pos_prefix": 3
+    "source": "https://github.com/skywind3000/ECDICT",
+    "commit": "39cfb9672c0906b63569e0453c2e6abfb9ab182a",
+    "source_sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+    "tag": "ky",
+    "words": 4801,
+    "rejected": []
   },
   {
     "id": "ielts",
     "name": "雅思英语",
-    "source": "雅思英语词汇乱序版.docx",
-    "source_sha256": "1338333fe1c6e9dec4339eebbed633fc235ab82ccf599efbb1def329833c400d",
-    "source_records": 4541,
-    "words": 4531,
-    "duplicates_merged": 10,
-    "issues": [],
-    "editorial_corrections": [
-      {
-        "original_word": "telecommunicati",
-        "corrected_word": "telecommunication",
-        "reason": "原文单词截断，释义前含音标残片 en."
-      },
-      {
-        "word": "commercialize",
-        "original_prefix": "Array.",
-        "corrected_prefix": "v."
-      },
-      {
-        "word": "misappropriate",
-        "original_prefix": "tvt.",
-        "corrected_prefix": "vt."
-      }
-    ],
-    "incomplete_source": [
-      {
-        "word": "sheer",
-        "reason": "原文含省略的释义片段，不猜测补全"
-      },
-      {
-        "word": "contest",
-        "reason": "原文含省略的释义片段，不猜测补全"
-      },
-      {
-        "word": "grit",
-        "reason": "原文含省略的释义片段，不猜测补全"
-      },
-      {
-        "word": "combine",
-        "reason": "原文含省略的释义片段，不猜测补全"
-      },
-      {
-        "word": "duplicate",
-        "reason": "原文含省略的释义片段，不猜测补全"
-      },
-      {
-        "word": "convict",
-        "reason": "原文含省略的释义片段，不猜测补全"
-      }
-    ],
-    "unclassified": [],
-    "no_pos_prefix": 0
+    "source": "https://github.com/skywind3000/ECDICT",
+    "commit": "39cfb9672c0906b63569e0453c2e6abfb9ab182a",
+    "source_sha256": "d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc",
+    "tag": "ielts",
+    "words": 5040,
+    "rejected": []
   }
 ]

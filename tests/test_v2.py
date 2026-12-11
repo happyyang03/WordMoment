@@ -60,8 +60,9 @@ class V2Tests(unittest.TestCase):
         p.write_text('new,n. 新',encoding='utf-8')
         with self.assertRaises(ValueError):self.manager.commit(report,confirmed=True)
     def test_target_change_protection(self):
-        report=self.manager.inspect(self.source('hello,n. 新义'),mode='existing',target_id='default')
-        self.manager.add_word('default',('other','n. 其他'))
+        lib=self.manager.create_empty('个人')
+        report=self.manager.inspect(self.source('hello,n. 新义'),mode='existing',target_id=lib.id)
+        self.manager.add_word(lib.id,('other','n. 其他'))
         with self.assertRaises(ValueError):self.manager.commit(report,confirmed=True)
     def test_custom_updates_without_backup(self):
         lib=self.manager.create_empty('自定义')
@@ -70,13 +71,13 @@ class V2Tests(unittest.TestCase):
         self.manager.commit(report,confirmed=True)
         self.assertEqual(self.manager.read(lib),[('WORD','v. 措辞')])
         self.assertFalse((lib.directory/'backups').exists())
-    def test_default_backup_delete_restore(self):
+    def test_default_is_readonly(self):
         lib=self.manager.get('default');before=lib.path.read_bytes()
-        self.manager.add_word(lib.id,('word','n. 词'))
-        self.assertEqual((lib.directory/'backups/original.tsv').read_bytes(),before)
-        self.manager.delete_words(lib.id,self.manager.read(lib),hashlib.sha256(lib.path.read_bytes()).hexdigest())
-        self.assertEqual(self.manager.read(lib),[])
-        self.manager.reset_default();self.assertEqual(lib.path.read_bytes(),before)
+        with self.assertRaises(ValueError):self.manager.add_word(lib.id,('word','n. 词'))
+        with self.assertRaises(ValueError):self.manager.delete_words(lib.id,self.manager.read(lib),hashlib.sha256(before).hexdigest())
+        with self.assertRaises(ValueError):self.manager.inspect(self.source('word,n. 词'),mode='existing',target_id=lib.id)
+        with self.assertRaises(ValueError):self.manager.reset_default()
+        self.assertEqual(lib.path.read_bytes(),before)
     def test_delete_scoped_and_failed_write(self):
         lib=self.manager.create_empty('自定义');self.manager.add_word(lib.id,('hello','int. 你好'))
         digest=hashlib.sha256(lib.path.read_bytes()).hexdigest()
@@ -90,7 +91,8 @@ class V2Tests(unittest.TestCase):
         try:
             self.manager.synchronize(store);word=store.words('default')[0]
             store.record(word[0]);store.mark(word[0],'mastered',1);store.mark(word[0],'priority',1)
-            self.manager.add_word('default',('hello','n. 新释义'));self.manager.synchronize(store)
+            personal=self.manager.create_empty('个人')
+            self.manager.add_word(personal.id,('hello','n. 新释义'));self.manager.synchronize(store)
             self.assertEqual(store.state('hello'),(1,1));self.assertEqual(store.stats(),(1,1,1,1))
             self.assertEqual(store.choose(library_id='default')[1],'quiet')
         finally:store.db.close()
@@ -104,7 +106,7 @@ class V2Tests(unittest.TestCase):
         finally:store.db.close()
     def test_four_new_defaults(self):
         base=ROOT/'src/wordmoment/data/v2';m=LibraryManager(self.root/'all',base)
-        expected={'cet4':4424,'cet6':5518,'postgraduate':5490,'ielts':4531}
+        expected={'cet4':3849,'cet6':5407,'postgraduate':4801,'ielts':5040}
         self.assertEqual({lib.id for lib in m.libraries()},set(expected))
         for lib in m.libraries():
             rows=m.read(lib);self.assertTrue(lib.is_default);self.assertEqual(len(rows),expected[lib.id])
@@ -113,7 +115,7 @@ class V2Tests(unittest.TestCase):
                 self.assertNotRegex(meaning,r'[əɪʊɔæʌɑɛθðŋʃʒˈˌː]')
     def test_catalog_no_old_format(self):
         reports=json.loads((ROOT/'src/wordmoment/data/v2/conversion-report.json').read_text(encoding='utf-8'))
-        self.assertTrue(all(not r['issues'] for r in reports))
+        self.assertTrue(all(not r['rejected'] and r['commit'] for r in reports))
         self.assertEqual(len(reports),4)
 
 

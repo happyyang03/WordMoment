@@ -1,8 +1,4 @@
-"""本地轮转日志与脱敏诊断摘要。
-
-日志只写入应用数据目录，不采集词库内容；诊断摘要只含系统信息与异常类型，
-可安全地由用户手动导出给维护者。
-"""
+"""本地轮转日志及系统诊断信息；异常文本可包含文件路径。"""
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -21,7 +17,7 @@ def log_path(folder):
 
 
 def configure_logging(folder, debug=False):
-    """初始化根日志器；重复调用安全，返回日志文件路径。"""
+    """初始化根日志器，返回日志文件路径。"""
     global _configured
     path = log_path(folder)
     if _configured:
@@ -40,7 +36,7 @@ def configure_logging(folder, debug=False):
 
 
 def diagnostic_summary(exc=None):
-    """生成可复制的诊断文本，不包含用户词库内容。"""
+    """生成系统信息及传入异常的文本摘要。"""
     lines = [
         '词刻诊断信息',
         f'系统：{platform.platform()}',

@@ -98,7 +98,7 @@ class ImportDialog(Dialog):
         self.details.pack(fill='both',expand=True)
         self.details.insert('1.0',details)
         self.details.configure(state='disabled')
-        hint='重复英文以本次提交为准。仅系统默认词库自动备份。'
+        hint='重复英文以本次提交为准，确认后更新所选个人词库。'
         self.hint_label=label(self.body,hint,9,muted=True,wraplength=scale(self,570))
         self.hint_label.pack(side='bottom',fill='x',pady=(12,0),before=area)
         self.cancel_button=Button(self.footer,text='取消',command=self.cancel,variant='ghost')

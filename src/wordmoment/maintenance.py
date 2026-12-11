@@ -1,7 +1,4 @@
-"""维护任务：备份轮换、事件保留与按日聚合。
-
-默认不自动删除任何历史数据；所有清理都必须显式调用并设置保留期。
-"""
+"""备份轮换、事件保留与按日聚合；事件保留期为 0 时不清理事件。"""
 from datetime import datetime, timedelta
 from pathlib import Path
 import re

@@ -112,6 +112,23 @@ class ProcessLockTests(unittest.TestCase):
 
 
 class StartupTests(unittest.TestCase):
+    def test_tick_retries_after_database_error_and_recovers(self):
+        from types import SimpleNamespace
+        state = SimpleNamespace(root=Mock(), dialogs=[], next_maintenance=float('inf'),
+            update_display_controls=Mock(side_effect=[sqlite3.OperationalError('locked'),
+                sqlite3.OperationalError('locked'), None]),
+            card_enabled=False, can_display=False, hide=Mock(), notify=Mock(), tick=Mock())
+        with patch('wordmoment.app.logging.getLogger') as logger:
+            app.App.tick(state)
+            self.assertEqual(state.root.after.call_args.args[0], 5000)
+            app.App.tick(state)
+            logger.return_value.exception.assert_called_once()
+            state.notify.assert_called_once()
+            app.App.tick(state)
+        self.assertFalse(state._tick_error)
+        self.assertEqual(state.root.after.call_args.args[0], app.config.CARD_TICK_MS)
+        state.hide.assert_called_once()
+
     def test_unwritable_data_directory(self):
         with patch.object(app, 'data_dir', side_effect=PermissionError('read only')), \
              patch.object(app.messagebox, 'showerror') as dialog, \

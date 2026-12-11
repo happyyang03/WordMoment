@@ -1,9 +1,4 @@
-"""集中式配置解析：路径、环境变量与保留策略。
-
-UI 层不直接读取环境变量；所有路径决策集中于此，便于后续把应用封装为
-独立进程或安装包时只改一处。调用方需显式传入 platform / home / environ，
-以保证单元测试可替换这些输入。
-"""
+"""路径、环境变量与保留策略配置。"""
 import os
 from pathlib import Path
 
@@ -13,7 +8,7 @@ DATA_ENV_VARS = ('WORDMOMENT_DATA', 'DESKTOP_WORDS_DATA')
 LIBRARY_ENV_VAR = 'WORDMOMENT_LIBRARIES'
 SCHEMA_FILE = 'words.sqlite3'
 
-# 基础能力默认参数；后续可通过设置页或环境变量覆盖。
+# 后端默认参数。
 LOG_RETENTION = 3
 BACKUP_RETENTION = 20
 EVENT_RETENTION_DAYS = 0  # 0 表示不自动清理，避免改变历史统计口径。

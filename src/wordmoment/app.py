@@ -20,6 +20,7 @@ from .repositories import ProgressRepository as _ProgressRepository
 from .services import MaintenanceService
 from .logging_setup import configure_logging
 from .concurrency import SingleInstance
+from .geometry import desktop_bounds, fit_card
 from .import_dialogs import NewLibraryDialog, ImportDialog, DeleteDialog
 
 APP_NAME, APP_ID = config.APP_NAME, config.APP_ID
@@ -122,13 +123,31 @@ class App:
     def refresh_list(self):
         query = self.search.get().strip().casefold()
         mode = self.filter.get()
-        rows = [w for w in self.store.annotated(self.list_library)
+        rows = [w for w in self.store.annotated(self.list_library, listed_only=True)
                 if (not query or query in (w[1] + ' ' + w[2]).casefold())
                 and (mode != '已标熟' or w[3])
                 and (mode != '重点关注' or w[4])
                 and (mode != '待展示' or not w[3])]
-        context = (self.list_library, query, mode)
-        signature = (context, rows)
+        query_context = (self.list_library, query, mode)
+        if query_context != getattr(self, '_list_query_context', None):
+            self.list_page = 0
+        self._list_query_context = query_context
+        total = len(rows)
+        paged = self.list_library is None
+        pages = max(1, (total + 249) // 250) if paged else 1
+        self.list_page = max(0, min(getattr(self, 'list_page', 0), pages - 1))
+        if paged:
+            rows = rows[self.list_page*250:(self.list_page+1)*250]
+        self.page_label.set(f'第 {self.list_page+1} / {pages} 页' if paged else '')
+        self.previous_page.configure(state='normal' if paged and self.list_page else 'disabled')
+        self.next_page.configure(state='normal' if paged and self.list_page+1 < pages else 'disabled')
+        self.select_all_button.configure(text='全选当前页' if paged else '全选当前结果')
+        sources = self.store.word_sources()
+        self.list_sources = {str(w[0]): '、'.join(
+            lib.name for lib in self.available_libraries if lib.id in sources.get(w[0], []))
+            for w in rows}
+        context = (*query_context, self.list_page)
+        signature = (context, rows, [self.list_sources.get(str(w[0]), '') for w in rows])
         if signature == getattr(self, '_list_signature', None):
             return
         same_context = context == getattr(self, '_list_context', None)
@@ -144,7 +163,7 @@ class App:
             state = ('已标熟' if w[3] else '待展示') + (' · 重点' if w[4] else '')
             index = visible
             visible += 1
-            self.tree.insert('', 'end', iid=str(w[0]), values=('☐',w[1],w[2].splitlines()[0]+(' …' if '\n' in w[2] else ''),state), tags=('alternate',) if index % 2 else ())
+            self.tree.insert('', 'end', iid=str(w[0]), values=('☐',w[1],w[2].splitlines()[0]+(' …' if '\n' in w[2] else ''),self.list_sources.get(str(w[0]), ''),state), tags=('alternate',) if index % 2 else ())
             self.list_rows[str(w[0])]=w
         retained = [item for item in selected if self.tree.exists(item)]
         if retained:
@@ -157,8 +176,13 @@ class App:
         else:
             self.tree.yview_moveto(0)
         self._list_signature, self._list_context = signature, context
-        self.list_summary.set(f'当前结果 {visible} 条 · 点击单词查看详情；开启多选模式可批量选择' if visible else '没有找到单词，可以调整搜索条件或添加词汇。')
+        self.list_summary.set((f'共 {total} 条 · 当前页 {visible} 条 · 搜索范围为全部词库' if paged else f'当前结果 {visible} 条 · 点击单词查看详情；开启多选模式可批量选择') if visible else '没有找到单词，可以调整搜索条件或添加词汇。')
         self.selection_changed()
+
+    def turn_list_page(self, step):
+        self.list_page = getattr(self, 'list_page', 0) + step
+        self.tree.selection_remove(self.tree.selection())
+        self.refresh_list()
 
     def refresh(self, update_list=True):
         a, b, c, d = self.store.stats()
@@ -237,11 +261,11 @@ class App:
         try:
             values = {k: int(v.get()) for k,v in self.fields.items()}
             bounds = {'ui_font_size':(8,14),'word_font_size':(18,56),'meaning_font_size':(12,28),'interval': (3,3600), 'opacity': (30,100),
-                      'width': (360,1000), 'height': (240,800), 'x': (0,100000), 'y': (0,100000)}
+                      'width': (360,10000), 'height': (240,10000), 'x': (-100000,100000), 'y': (-100000,100000)}
             if any(not bounds[k][0] <= v <= bounds[k][1] for k,v in values.items()):
                 raise ValueError()
         except ValueError:
-            messagebox.showerror('设置无效', '请输入范围内的整数，坐标不能为负。')
+            messagebox.showerror('设置无效', '请输入范围内的整数，副屏位置可使用负坐标。')
             return
         self.config = values
         self.clamp_geometry()
@@ -271,17 +295,7 @@ class App:
         self.notify('已恢复默认主题和参数，词库与学习记录保留。')
 
     def clamp_geometry(self):
-        c = self.config
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        if sys.platform == 'win32':
-            class RECT(ctypes.Structure):
-                _fields_ = [(name, ctypes.c_long) for name in ('left', 'top', 'right', 'bottom')]
-            rect = RECT()
-            if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0):
-                sw, sh = rect.right, rect.bottom
-        c['width'], c['height'] = min(c['width'],sw), min(c['height'],sh)
-        c['x'] = max(0,min(c['x'],sw-c['width']))
-        c['y'] = max(0,min(c['y'],sh-c['height']))
+        fit_card(self.config, desktop_bounds(self.root))
 
     def apply_geometry(self):
         self.clamp_geometry()
@@ -301,9 +315,45 @@ class App:
         self.apply_geometry()
 
     def drag_end(self, event):
-        for key in ('x', 'y'):
-            self.store.set(key, self.config[key])
-            self.fields[key].set(str(self.config[key]))
+        self.save_card_geometry()
+
+    def save_card_geometry(self):
+        values = {key: self.config[key] for key in ('x','y','width','height')}
+        self.store.set_many(values)
+        for key, value in values.items():
+            self.fields[key].set(str(value))
+
+    def reset_card_geometry(self):
+        defaults = default_card_config(self.root)
+        self.config.update({key: defaults[key] for key in ('x','y','width','height')})
+        self.apply_geometry()
+        self.save_card_geometry()
+        self.notify('卡片位置与大小已复位。')
+
+    def resize_start(self, event, direction):
+        self._resize = (direction, event.x_root, event.y_root, dict(self.config))
+        self._resize_grip = event.widget
+        event.widget.grab_set()
+        return 'break'
+
+    def resize_move(self, event):
+        direction, x, y, original = self._resize
+        dx, dy = event.x_root-x, event.y_root-y
+        if 'e' in direction or 'w' in direction:
+            width = max(360, min(10000, original['width'] + (dx if 'e' in direction else -dx)))
+            self.config['width'] = width
+            self.config['x'] = original['x'] + original['width'] - width if 'w' in direction else original['x']
+        if 's' in direction or 'n' in direction:
+            height = max(240, min(10000, original['height'] + (dy if 's' in direction else -dy)))
+            self.config['height'] = height
+            self.config['y'] = original['y'] + original['height'] - height if 'n' in direction else original['y']
+        self.apply_geometry()
+        return 'break'
+
+    def resize_end(self, event):
+        self._resize_grip.grab_release()
+        self.save_card_geometry()
+        return 'break'
 
     def mark_selected(self, field, value):
         selected = self.tree.selection()
@@ -407,17 +457,27 @@ class App:
         self.refresh(update_list=False)
 
     def tick(self):
-        now = time.monotonic()
-        if now >= self.next_maintenance:
-            self.next_maintenance = now + config.MAINTENANCE_INTERVAL
-            self._run_maintenance('周期维护')
-        if not self.dialogs:
-            self.update_display_controls()
-            if not self.card_enabled or not self.can_display:
-                self.hide()
-            elif now >= self.next_at or not self.card or not self.card.winfo_viewable():
-                self.show_word()
-        self.timer_id = self.root.after(config.CARD_TICK_MS, self.tick)
+        delay = config.CARD_TICK_MS
+        try:
+            now = time.monotonic()
+            if now >= self.next_maintenance:
+                self.next_maintenance = now + config.MAINTENANCE_INTERVAL
+                self._run_maintenance('周期维护')
+            if not self.dialogs:
+                self.update_display_controls()
+                if not self.card_enabled or not self.can_display:
+                    self.hide()
+                elif now >= self.next_at or not self.card or not self.card.winfo_viewable():
+                    self.show_word()
+            self._tick_error = False
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            delay = 5000
+            if not getattr(self, '_tick_error', False):
+                logging.getLogger(__name__).exception('卡片刷新失败')
+                self.notify('卡片暂时无法更新，稍后自动重试；可查看日志。')
+            self._tick_error = True
+        finally:
+            self.timer_id = self.root.after(delay, self.tick)
 
     def current_library_name(self):
         return next((lib.name for lib in self.available_libraries if lib.id == self.active_library), '')
@@ -425,18 +485,23 @@ class App:
     def update_library_options(self):
         self.available_libraries = self.libraries.libraries()
         names = [lib.name for lib in self.available_libraries]
+        personal = [lib.name for lib in self.available_libraries if not lib.is_default]
         self.library_menu.configure(values=names)
-        self.add_library_menu.configure(values=names)
-        self.bulk_library_menu.configure(values=names)
-        self.list_library_menu.configure(values=names)
-        self.system_library_menu.configure(values=[lib.name for lib in self.available_libraries if lib.is_default])
+        self.add_library_menu.configure(values=personal)
+        self.bulk_library_menu.configure(values=personal)
+        self.list_library_menu.configure(values=['全部词库', *names])
+        self.export_library_menu.configure(values=names)
+        if self.export_library_choice.get() not in names:
+            self.export_library_choice.set(self.current_library_name())
+        self.add_word_button.configure(state='normal' if personal else 'disabled')
+        self.import_button.configure(state='normal' if personal else 'disabled')
         self.library_choice.set(self.current_library_name())
         for variable in (self.add_library_choice,self.bulk_library_choice):
-            if variable.get() not in names:
-                variable.set(self.current_library_name())
-        if self.list_library not in {lib.id for lib in self.available_libraries}:
+            if variable.get() not in personal:
+                variable.set(personal[0] if personal else '')
+        if self.list_library is not None and self.list_library not in {lib.id for lib in self.available_libraries}:
             self.list_library = self.active_library
-        self.list_library_choice.set(next((lib.name for lib in self.available_libraries if lib.id==self.list_library),''))
+        self.list_library_choice.set('全部词库' if self.list_library is None else next((lib.name for lib in self.available_libraries if lib.id==self.list_library),''))
 
     def create_empty_library(self, name):
         try:
@@ -456,6 +521,18 @@ class App:
             return False
 
     def select_list_library(self, event=None):
+        if self.list_library_choice.get() == '全部词库':
+            try:
+                issues = self.libraries.synchronize(self.store)
+                self.list_library = None
+                self.update_library_options()
+                self.tree.selection_remove(self.tree.selection())
+                self.refresh_list()
+                if issues:
+                    self.notify('部分词库未加载：' + '；'.join(issues)[:180])
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                messagebox.showerror('无法读取词库', str(exc))
+            return
         library = next((lib for lib in self.available_libraries if lib.name==self.list_library_choice.get()),None)
         if library is None:
             return
@@ -484,6 +561,7 @@ class App:
         self.selection_count.set(f'已选 {count} / {len(self.list_rows)}' if count else f'未选择 · 共 {len(self.list_rows)} 条')
         self.selection_count_label.configure(fg=COLORS['accent_text'] if count else COLORS['muted'])
         self.selection_title.set(f'查看：{row[1]}' if row else '词条详情')
+        self.selection_source.set('来源词库：' + self.list_sources.get(str(row[0]), '') if row else '')
         self.selection_title_label.configure(fg=COLORS['accent_text'] if row else COLORS['foreground'])
         self.detail_frame.configure(highlightbackground=COLORS['primary'] if count else COLORS['border'])
         self.list_meaning.configure(state='normal')
@@ -492,7 +570,8 @@ class App:
         self.list_meaning.configure(state='disabled')
         for button in self.list_buttons:
             button.configure(state='normal' if count==1 else 'disabled')
-        self.delete_button.configure(state='normal' if count else 'disabled',text=f'删除选中（{count}）' if count else '删除选中')
+        readonly = self.list_library is None or self.list_library in self.libraries.builtins
+        self.delete_button.configure(state='normal' if count and not readonly else 'disabled',text='选择个人词库后删除' if self.list_library is None else ('默认词库只读' if readonly else (f'删除选中（{count}）' if count else '删除选中')))
 
     def select_all_visible(self, event=None):
         if not self.multi_select.get():
@@ -503,11 +582,14 @@ class App:
         return 'break'
 
     def delete_selected(self, event=None):
+        if self.list_library is None:
+            self.notify('请先选择具体的个人词库，再删除词条。')
+            return 'break'
         selected=set(self.tree.selection())
         if not selected:
             return
         try:
-            library=self.libraries.get(self.list_library)
+            library=self.libraries.editable(self.list_library)
             rows=[tuple(word[1:3]) for word in self.store.words(library.id) if str(word[0]) in selected]
             if not rows:
                 return
@@ -542,8 +624,9 @@ class App:
             self.store.sync_library(lib.id, self.libraries.read(lib))
             self.active_library = lib.id
             self.store.set('active_library', lib.id)
-            self.add_library_choice.set(lib.name)
-            self.bulk_library_choice.set(lib.name)
+            if not lib.is_default:
+                self.add_library_choice.set(lib.name)
+                self.bulk_library_choice.set(lib.name)
             self.list_library = lib.id
             self.list_library_choice.set(lib.name)
             self.last_id = None
@@ -633,20 +716,21 @@ class App:
             messagebox.showerror('未完成导入',str(exc)+'\n如文件已保存，可点击“重新读取”恢复显示。')
             return False
 
-    def reset_default_library(self):
-        if not messagebox.askyesno('恢复默认词库',f'恢复“{self.system_library_choice.get()}”到首次修改前？\n当前内容会先备份，自定义词库和学习记录保留。'):
-            return
+    def export_library(self):
         try:
-            lib=next(lib for lib in self.available_libraries if lib.name==self.system_library_choice.get() and lib.is_default)
-            self.libraries.reset_default(lib.id)
-            self.store.sync_library(lib.id,self.libraries.read(lib))
-            if self.active_library==lib.id:
-                self.hide()
-                self.last_id,self.next_at=None,0
-            self.refresh()
-            self.notify('系统默认词库已恢复。')
-        except (OSError,ValueError,sqlite3.Error) as exc:
-            messagebox.showerror('未能恢复',str(exc))
+            library = next((lib for lib in self.available_libraries
+                            if lib.name == self.export_library_choice.get()), None)
+            if library is None:
+                raise ValueError('请选择要导出的词库。')
+            destination = filedialog.asksaveasfilename(parent=self.root,
+                title='导出词库',initialfile=library.name+'.tsv',defaultextension='.tsv',
+                filetypes=[('TSV 词库','*.tsv'),('CSV 词库','*.csv')])
+            if not destination:
+                return
+            count = self.libraries.export(library.id, destination)
+            self.notify(f'已导出“{library.name}”：{count} 个词条。')
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('导出失败', str(exc))
 
     def quit(self):
         self.root.after_cancel(self.timer_id)

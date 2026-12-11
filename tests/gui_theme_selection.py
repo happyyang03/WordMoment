@@ -33,7 +33,7 @@ def run():
             assert 'word0' in app.selection_title.get()
             assert '释义0' in app.list_meaning.get('1.0','end')
             assert '已选 1' in app.selection_count.get()
-            assert app.tree['displaycolumns']==('word','meaning','state')
+            assert app.tree['displaycolumns']==('word','meaning','source','state')
             click(1,state=4);click(4,state=1)
             assert app.tree.selection()==(children[4],)
             app.tree.focus_set();app.tree.event_generate('<Control-a>');root.update()
@@ -43,7 +43,7 @@ def run():
             app.tree.event_generate('<space>');root.update()
             assert len(app.tree.selection())==1
             app.multi_select.set(True)
-            assert app.tree['displaycolumns']==('select','word','meaning','state')
+            assert app.tree['displaycolumns']==('select','word','meaning','source','state')
             assert not app.select_all_button.disabled
             click(0);app.clear_selection();click(1,'select')
             assert app.tree.selection()==(children[1],)

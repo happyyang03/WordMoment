@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS word_state (
     english TEXT PRIMARY KEY, mastered INTEGER DEFAULT 0, priority INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS library_members (
     library_id TEXT, word_id INTEGER, PRIMARY KEY(library_id,word_id));
+CREATE INDEX IF NOT EXISTS library_members_word_id ON library_members(word_id,library_id);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 '''
 

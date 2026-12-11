@@ -19,8 +19,10 @@ def run():
             root.update()
             assert len(app.available_libraries)==4
             assert all(lib.is_default for lib in app.available_libraries)
+            assert app.add_word_button.disabled and app.import_button.disabled
+            assert not app.add_library_menu['values'] and not app.bulk_library_menu['values']
             assert len(app.entries)==2
-            assert app.tree['columns']==('select','word','meaning','state')
+            assert app.tree['columns']==('select','word','meaning','source','state')
             assert not hasattr(app,'pos_label')
             app.set_card_enabled(True);root.update()
             assert app.card.winfo_viewable()
@@ -56,15 +58,22 @@ def run():
             assert app.delete_dialog.confirm_button.variant=='destructive';app.delete_dialog.cancel_button.invoke()
             assert len(manager.read(lib))==2
             app.delete_selected();app.delete_dialog.confirm_button.invoke();assert manager.read(lib)==[]
-            # Each of the four system libraries has its own backup and restore source.
             system=manager.get('ielts');before=system.path.read_bytes()
-            manager.add_word(system.id,('uniquetest','n. 测试'));manager.synchronize(store)
-            app.system_library_choice.set(system.name)
-            with patch('wordmoment.app.messagebox.askyesno',return_value=True):app.reset_default_library()
-            assert system.path.read_bytes()==before
+            app.list_library_choice.set(system.name);app.select_list_library();root.update()
+            app.tree.selection_set(app.tree.get_children()[0]);app.selection_changed()
+            assert app.delete_button.disabled
+            app.export_library_choice.set(system.name)
+            destination=folder/'export.tsv'
+            with patch('wordmoment.app.filedialog.asksaveasfilename',return_value=str(destination)):
+                app.export_library()
+            assert destination.exists() and system.path.read_bytes()==before
+            assert Path(str(destination)+'.LICENSE.txt').exists()
+            with patch('wordmoment.app.filedialog.asksaveasfilename',return_value=''), patch.object(manager,'export') as export:
+                app.export_library()
+                export.assert_not_called()
             for name in app.pages:
                 app.nav_buttons[name].invoke();root.update();assert app.pages[name].winfo_viewable()
-            print('V2 GUI passed: four default libraries, two-field entry, POS lines, preview/pause, upload review/cancel/reject, marking, multi-delete, per-system restore and navigation')
+            print('V2 GUI passed: four default libraries, two-field entry, POS lines, preview/pause, upload review/cancel/reject, marking, multi-delete, readonly defaults/export and navigation')
         finally:app.quit()
 
 if __name__=='__main__':run()

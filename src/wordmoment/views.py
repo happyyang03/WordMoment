@@ -43,9 +43,8 @@ def build_ui(app, data_path):
     titles.pack(side='left')
     themed(label(titles,'词刻',13,'bold'),background='rail').pack(anchor='w')
     themed(label(titles,'WordMoment',8,muted=True),background='rail').pack(anchor='w')
-    themed(label(rail,'学习与词库',8,muted=True),background='rail').pack(anchor='w',padx=scale(root,24),pady=(scale(root,16),scale(root,8)))
     nav=themed(tk.Frame(rail),background='rail')
-    nav.pack(fill='x',padx=scale(root,12))
+    nav.pack(fill='x',padx=scale(root,12),pady=(scale(root,12),0))
     foot=themed(tk.Frame(rail),background='rail')
     foot.pack(side='bottom',fill='x',padx=scale(root,20),pady=scale(root,22))
     themed(label(foot,'轻轻看一眼',9,weight='bold'),background='rail').pack(anchor='w')
@@ -70,12 +69,15 @@ def build_ui(app, data_path):
     app.pages={}
     app.nav_buttons={}
     for name in ('学习首页','卡片设置','词库导入','单词列表'):
+        if app.nav_buttons:
+            themed(tk.Frame(nav,height=1),background='border').pack(
+                fill='x',padx=scale(root,10),pady=scale(root,8))
         page=ScrollPage(app.tabs)
         app.pages[name]=page
         app.tabs.add(page,text=name)
         button=Button(nav,text=name,anchor='w',variant='ghost',command=lambda n=name:app.tabs.select(app.pages[n]))
         themed(button,background='rail')
-        button.pack(fill='x',pady=scale(root,3))
+        button.pack(fill='x',pady=scale(root,6))
         app.nav_buttons[name]=button
 
     def selected(event=None):
@@ -167,9 +169,9 @@ def build_ui(app, data_path):
         ('ui_font_size','软件界面字号','8–14 磅，默认 10 磅'),
         ('word_font_size','卡片英文字号','18–56 像素，默认 36 像素'),
         ('meaning_font_size','卡片释义字号','12–28 像素，默认 14 像素')]),
-        ('外观与位置','拖动浮卡上半部也可以调整位置，松开后自动保存。',[
-        ('opacity','不透明度','30–100%，数值越小越透明'),('width','卡片宽度','360–1000 像素'),
-        ('height','卡片高度','240–800 像素'),('x','水平位置 X','从主屏幕左侧起算，单位为像素'),('y','垂直位置 Y','从主屏幕顶部起算，单位为像素')])]
+        ('外观与位置','拖动卡片上半部移动，拖动边缘或四角调整大小，松开自动保存。',[
+        ('opacity','不透明度','30–100%，数值越小越透明'),('width','卡片宽度','360–10000 像素，受桌面范围限制'),
+        ('height','卡片高度','240–10000 像素，受桌面范围限制'),('x','水平位置 X','相对主屏幕，左侧副屏可为负数'),('y','垂直位置 Y','相对主屏幕，上方副屏可为负数')])]
     for title,description,fields in groups:
         body=card(settings,title,description,fill='x',pady=(0,scale(root,18)))
         form=tk.Frame(body,bg='white')
@@ -183,6 +185,8 @@ def build_ui(app, data_path):
             app.fields[key]=var
             Input(field,textvariable=var,width=12).pack(fill='x')
             label(field,hint,8,muted=True,wraplength=scale(root,270)).pack(anchor='w',pady=(scale(root,5),0))
+    app.card_geometry_reset_button=Button(settings,text='一键复位',command=app.reset_card_geometry)
+    app.card_geometry_reset_button.pack(anchor='w',pady=(0,scale(root,18)))
     app.interval=app.fields['interval']
     settings_page=app.pages['卡片设置']
     actions=tk.Frame(settings_page,bg='white',padx=scale(root,28),pady=scale(root,14))
@@ -205,10 +209,10 @@ def build_ui(app, data_path):
     label(library_row,'查看词库',9,muted=True).pack(side='left',padx=(0,12))
     app.list_library_choice=tk.StringVar(value=app.current_library_name())
     app.list_library_menu=ttk.Combobox(library_row,textvariable=app.list_library_choice,
-        values=[lib.name for lib in app.available_libraries],state='readonly',width=24)
+        values=['全部词库', *[lib.name for lib in app.available_libraries]],state='readonly',width=24)
     app.list_library_menu.pack(side='left')
     app.list_library_menu.bind('<<ComboboxSelected>>',app.select_list_library)
-    label(library_row,'只切换列表，不改变正在背诵的词库。',8,muted=True).pack(side='left',padx=12)
+    label(library_row,'可搜索全部词库；不改变当前展示词库。',8,muted=True).pack(side='left',padx=12)
     toolbar=tk.Frame(surface.body,bg='white')
     toolbar.pack(fill='x',pady=(0,scale(root,16)))
     app.filter=tk.StringVar(value='全部')
@@ -232,8 +236,8 @@ def build_ui(app, data_path):
     app.selection_count_label.pack(side='right')
     table=tk.Frame(surface.body,bg='white',highlightbackground=COLORS['border'],highlightthickness=1)
     table.pack(fill='both',expand=True)
-    app.tree=ttk.Treeview(table,columns=('select','word','meaning','state'),show='headings',selectmode='browse',displaycolumns=('word','meaning','state'),height=5)
-    for key,title,width in [('select','选择',48),('word','英文',140),('meaning','释义预览',275),('state','状态',115)]:
+    app.tree=ttk.Treeview(table,columns=('select','word','meaning','source','state'),show='headings',selectmode='browse',displaycolumns=('word','meaning','source','state'),height=5)
+    for key,title,width in [('select','选择',48),('word','英文',140),('meaning','释义预览',230),('source','来源词库',180),('state','状态',115)]:
         app.tree.heading(key,text=title,anchor='w')
         app.tree.column(key,width=scale(root,width),minwidth=scale(root,40 if key=='select' else 55),anchor='center' if key=='select' else 'w',stretch=key in ('word','meaning'))
     scroll=ttk.Scrollbar(table,orient='vertical',command=app.tree.yview)
@@ -249,10 +253,21 @@ def build_ui(app, data_path):
     app.selection_title=tk.StringVar(value='词条详情')
     app.selection_title_label=label(app.detail_frame,textvariable=app.selection_title,size=11,weight='bold')
     app.selection_title_label.pack(anchor='w',padx=10,pady=(8,0))
+    app.selection_source=tk.StringVar(value='')
+    label(app.detail_frame,textvariable=app.selection_source,size=9,muted=True,
+          wraplength=scale(root,640)).pack(anchor='w',padx=10,pady=(4,0))
     app.list_meaning=tk.Text(app.detail_frame,height=3,wrap='word',font=app_font(app.root,10),bg=COLORS['subtle'],fg=COLORS['foreground'],relief='flat',padx=10,pady=8)
     app.list_meaning.pack(fill='x',pady=(12,0))
     app.list_summary=tk.StringVar()
     label(surface.body,textvariable=app.list_summary,size=8,muted=True).pack(anchor='w',pady=scale(root,12))
+    pagination=tk.Frame(surface.body,bg='white')
+    pagination.pack(fill='x',pady=(0,scale(root,10)))
+    app.previous_page=Button(pagination,text='上一页',compact=True,command=lambda:app.turn_list_page(-1))
+    app.previous_page.pack(side='left')
+    app.page_label=tk.StringVar()
+    label(pagination,textvariable=app.page_label,size=9,muted=True).pack(side='left',padx=12)
+    app.next_page=Button(pagination,text='下一页',compact=True,command=lambda:app.turn_list_page(1))
+    app.next_page.pack(side='left')
     actions=tk.Frame(surface.body,bg='white')
     actions.pack(fill='x')
     app.list_buttons=[]
@@ -304,3 +319,19 @@ def build_floating(app):
                               bg='white',fg=COLORS['foreground'],selectbackground=COLORS['secondary'],
                               selectforeground=COLORS['foreground'],takefocus=False,highlightthickness=0)
     app.meaning_label.pack(fill='both',expand=True)
+    app.resize_grips={}
+    for direction, placement, cursor in [
+        ('n',dict(relx=0,rely=0,relwidth=1,height=6),'sb_v_double_arrow'),
+        ('s',dict(relx=0,rely=1,relwidth=1,height=6,anchor='sw'),'sb_v_double_arrow'),
+        ('w',dict(relx=0,rely=0,width=6,relheight=1),'sb_h_double_arrow'),
+        ('e',dict(relx=1,rely=0,width=6,relheight=1,anchor='ne'),'sb_h_double_arrow'),
+        ('nw',dict(relx=0,rely=0,width=10,height=10),'top_left_corner'),
+        ('ne',dict(relx=1,rely=0,width=10,height=10,anchor='ne'),'top_right_corner'),
+        ('sw',dict(relx=0,rely=1,width=10,height=10,anchor='sw'),'top_right_corner'),
+        ('se',dict(relx=1,rely=1,width=10,height=10,anchor='se'),'top_left_corner')]:
+        grip=themed(tk.Frame(app.card,cursor=cursor),background='border')
+        grip.place(**placement)
+        grip.bind('<ButtonPress-1>',lambda event,d=direction:app.resize_start(event,d))
+        grip.bind('<B1-Motion>',app.resize_move)
+        grip.bind('<ButtonRelease-1>',app.resize_end)
+        app.resize_grips[direction]=grip

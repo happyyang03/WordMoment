@@ -127,7 +127,8 @@ class LibraryLockTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_read_verify_write_is_serialized(self):
-        lib = self.manager.libraries()[0]
+        lib = self.manager.create_empty('个人')
+        self.manager.add_word(lib.id, ('hello', 'int. 你好'))
         source = self.root / 'incoming.tsv'
         source.write_bytes(vocabulary.tsv_bytes([('world', 'n. 世界')]))
         report = self.manager.inspect(source, mode='existing', target_id=lib.id)

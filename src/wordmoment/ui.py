@@ -1,7 +1,4 @@
-"""Original Tk components inspired by shadcn/ui's neutral visual language.
-
-MIT licensed. No React runtime or copied upstream implementation is used.
-"""
+"""词刻的 Tk 控件、主题与交互反馈。"""
 import sys
 import re
 import time

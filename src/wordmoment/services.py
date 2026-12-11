@@ -1,7 +1,4 @@
-"""基础服务层：维护任务与诊断的后端入口。
-
-UI 暂不改动；这些服务可被设置页、命令行或后续封装的托盘菜单直接调用。
-"""
+"""维护任务与诊断信息入口。"""
 import logging
 
 from . import config, maintenance
@@ -40,8 +37,7 @@ class MaintenanceService:
     def run_periodic(self):
         """定时维护：清理过期事件与备份，重建按日汇总。
 
-        所有子任务都按配置决定是否真正删除数据；默认保留期下不改动历史。
-        返回各项处理数量，便于日志与诊断。
+        按配置处理事件与备份保留期，返回各项处理数量。
         """
         result = {
             'events': self.compact_events(),
