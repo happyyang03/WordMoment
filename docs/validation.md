@@ -29,6 +29,8 @@ python tests/gui_v2.py
 python tests/gui_display.py
 python tests/gui_fonts.py
 python tests/gui_theme_selection.py
+python tests/gui_feedback.py
+python tests/gui_responsiveness.py
 ```
 
 | 脚本 | 检查内容 |
@@ -37,10 +39,12 @@ python tests/gui_theme_selection.py
 | gui_display.py | 展示开关、定时与手动换词、弹窗、关闭重开及状态保存 |
 | gui_fonts.py | 界面与浮卡字号、即时应用、输入校验及重启保存 |
 | gui_theme_selection.py | 主题编辑、切换、取色、列表选择及浮卡拖动 |
+| gui_feedback.py | 连续切换、过渡中断、控件销毁清理、反馈替换与关闭、减少动态效果的保存及恢复 |
+| gui_responsiveness.py | 5000 词与 50000 条展示记录下的刷新、换词、滚动与选择保持 |
 
 ## 本机验证记录
 
-2026-12-11，在 Windows / Python 3.13.9 下执行完整单元测试：47 项通过。上述四组窗口脚本均通过。
+2026-12-11，在 Windows / Python 3.13.9 下执行完整单元测试：47 项通过。上述六组窗口脚本均通过。
 
 ## 持续集成
 

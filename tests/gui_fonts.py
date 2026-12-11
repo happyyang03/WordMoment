@@ -27,7 +27,7 @@ def run():
             app.entries[0].insert(0,'typed-content')
             set_sizes(14,48,24)
             assert size(app.word_label)==-48 and size(app.meaning_label)==-24
-            assert app.nav_buttons['仪表盘'].font.actual('size')==14
+            assert app.nav_buttons['学习首页'].font.actual('size')==14
             assert size(app.entries[0].entry)==14
             assert size(app.list_meaning)==14
             assert size(app.library_menu)==14
@@ -49,7 +49,7 @@ def run():
                 assert store.get('ui_font_size',0)==14 and app.config['ui_font_size']==14
             for ui in (8,10,14,10):
                 set_sizes(ui,36,14)
-                assert app.nav_buttons['仪表盘'].font.actual('size')==ui
+                assert app.nav_buttons['学习首页'].font.actual('size')==ui
                 assert size(app.word_label)==-36
             # Largest card font in the smallest supported card keeps the controls visible.
             app.fields['width'].set('360');app.fields['height'].set('240')
@@ -72,7 +72,7 @@ def run():
         try:
             app.set_card_enabled(True);root.update()
             assert app.config['ui_font_size']==12 and size(app.word_label)==-42 and size(app.meaning_label)==-20
-            assert app.nav_buttons['仪表盘'].font.actual('size')==12
+            assert app.nav_buttons['学习首页'].font.actual('size')==12
             assert app.theme_id=='red' and app.card_title.cget('fg')==COLORS['accent_text']
         finally:app.quit()
     print('Typography GUI passed: independent card/UI fonts, live updates, validation, theme, new dialogs, min card and restart')

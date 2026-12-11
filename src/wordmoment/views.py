@@ -1,7 +1,7 @@
 """Desktop views built from the shared neutral component set."""
 import tkinter as tk
 from tkinter import ttk
-from .ui import Button, Card, Input, ScrollPage, COLORS, FONT, label, scale, install_theme, ThemeSwatch, THEMES, Logo, themed, Switch, app_font
+from .ui import Button, Card, Input, ScrollPage, COLORS, FONT, label, scale, install_theme, ThemeSwatch, THEMES, Logo, themed, Switch, app_font, FeedbackBar
 from .selection import WordSelection
 from .library_views import build_selector, build_library_page
 
@@ -43,7 +43,7 @@ def build_ui(app, data_path):
     titles.pack(side='left')
     themed(label(titles,'词刻',13,'bold'),background='rail').pack(anchor='w')
     themed(label(titles,'WordMoment',8,muted=True),background='rail').pack(anchor='w')
-    themed(label(rail,'工作空间',8,muted=True),background='rail').pack(anchor='w',padx=scale(root,24),pady=(scale(root,16),scale(root,8)))
+    themed(label(rail,'学习与词库',8,muted=True),background='rail').pack(anchor='w',padx=scale(root,24),pady=(scale(root,16),scale(root,8)))
     nav=themed(tk.Frame(rail),background='rail')
     nav.pack(fill='x',padx=scale(root,12))
     foot=themed(tk.Frame(rail),background='rail')
@@ -55,7 +55,7 @@ def build_ui(app, data_path):
     main.pack(side='left',fill='both',expand=True)
     header=app.theme_header=themed(tk.Frame(main,padx=scale(root,28),pady=scale(root,18)),background='header')
     header.pack(fill='x')
-    app.breadcrumb=tk.StringVar(value='工作空间  /  仪表盘')
+    app.breadcrumb=tk.StringVar(value='学习首页')
     app.header_title=themed(label(header,textvariable=app.breadcrumb,size=10,weight='bold'),background='header',foreground='header_fg')
     app.header_title.pack(side='left')
     app.header_toggle=themed(Button(header,text='显示卡片',command=app.toggle_card,variant='header',compact=True),background='header')
@@ -63,14 +63,13 @@ def build_ui(app, data_path):
     badge=themed(label(header,'●  本地模式',8),background='header',foreground='header_muted')
     badge.pack(side='right',padx=scale(root,18))
     tk.Frame(main,bg=COLORS['border'],height=1).pack(fill='x')
-    footer=tk.Frame(main,bg='white',padx=scale(root,28),pady=scale(root,10))
+    footer=app.feedback=FeedbackBar(main, app.notice)
     footer.pack(side='bottom',fill='x')
-    label(footer,textvariable=app.notice,size=8,muted=True).pack(side='left')
     app.tabs=ttk.Notebook(main,style='Shell.TNotebook',takefocus=False)
     app.tabs.pack(fill='both',expand=True)
     app.pages={}
     app.nav_buttons={}
-    for name in ('仪表盘','卡片设置','词库导入','单词列表'):
+    for name in ('学习首页','卡片设置','词库导入','单词列表'):
         page=ScrollPage(app.tabs)
         app.pages[name]=page
         app.tabs.add(page,text=name)
@@ -85,17 +84,17 @@ def build_ui(app, data_path):
             active=str(page)==current
             app.nav_buttons[name].configure(variant='selected' if active else 'ghost')
             if active:
-                app.breadcrumb.set('工作空间  /  '+name)
+                app.breadcrumb.set(name)
                 root.title('词刻 · '+name)
     app.tabs.bind('<<NotebookTabChanged>>',selected)
     selected()
-    dashboard=app.pages['仪表盘'].body
-    section(dashboard,'把单词，留在日常里。','打开卡片，让单词陪伴日常；想换一个，就点下一词。')
+    dashboard=app.pages['学习首页'].body
+    section(dashboard,'从一个单词开始','选择词库，开启桌面卡片，让单词融入日常。')
     build_selector(app, dashboard)
     metrics=themed(tk.Frame(dashboard),background='workspace')
     metrics.pack(fill='x')
     app.metrics=[]
-    hints=('今天与单词的相遇','从第一次打开开始','由你主动标记熟悉','为陌生词多留一点时间')
+    hints=('今天的展示次数','全部历史展示次数','已标记熟悉的单词','已加入重点的单词')
     for i,(title,hint) in enumerate(zip(('今日展示','累计展示','已标熟','重点关注'),hints)):
         surface=Card(metrics,padding=16)
         surface.grid(row=0,column=i,sticky='nsew',padx=(0,scale(root,10) if i<3 else 0))
@@ -105,7 +104,8 @@ def build_ui(app, data_path):
         app.metrics.append(var)
         themed(label(surface.body,textvariable=var,size=27,weight='bold'),foreground='accent_text').pack(anchor='w',pady=scale(root,9))
         label(surface.body,hint,8,muted=True,wraplength=scale(root,150)).pack(anchor='w')
-    state=card(dashboard,'展示状态',fill='x',pady=(scale(root,20),0))
+    state=card(dashboard,'桌面单词卡片',fill='x',pady=(0,scale(root,20)))
+    state.master.pack_configure(before=metrics)
     app.status=tk.StringVar(value='正在准备你的单词卡片…')
     label(state,textvariable=app.status,size=10,wraplength=scale(root,680)).pack(anchor='w',pady=(scale(root,12),scale(root,18)))
     controls=tk.Frame(state,bg='white')
@@ -128,14 +128,18 @@ def build_ui(app, data_path):
     lower.columnconfigure(1,weight=1,uniform='lower')
     rhythm=Card(lower)
     rhythm.grid(row=0,column=0,sticky='nsew',padx=(0,scale(root,10)))
-    label(rhythm.body,'当前节奏',12,'bold').pack(anchor='w')
+    label(rhythm.body,'换词节奏',12,'bold').pack(anchor='w')
     app.rhythm=tk.StringVar()
     label(rhythm.body,textvariable=app.rhythm,size=10,wraplength=scale(root,290)).pack(anchor='w',pady=scale(root,14))
     Button(rhythm.body,text='调整卡片设置  →',variant='ghost',command=lambda:app.tabs.select(app.pages['卡片设置']),compact=True).pack(anchor='w')
     note=Card(lower)
     note.grid(row=0,column=1,sticky='nsew',padx=(scale(root,10),0))
-    label(note.body,'看见，是积累的开始',12,'bold').pack(anchor='w')
-    label(note.body,'展示次数不代表已经记住。\n熟悉的词可以标熟，陌生的词可以重点关注。',9,muted=True,wraplength=scale(root,290)).pack(anchor='w',pady=scale(root,14))
+    label(note.body,'词库与单词',12,'bold').pack(anchor='w')
+    label(note.body,'浏览词条、整理标记，或添加自己的单词。',9,muted=True,wraplength=scale(root,290)).pack(anchor='w',pady=scale(root,14))
+    Button(note.body,text='浏览单词  →',variant='ghost',compact=True,
+           command=lambda:app.tabs.select(app.pages['单词列表'])).pack(anchor='w')
+    Button(note.body,text='添加与导入  →',variant='ghost',compact=True,
+           command=lambda:app.tabs.select(app.pages['词库导入'])).pack(anchor='w',pady=(scale(root,6),0))
     label(dashboard,'展示开关会记住上次选择；关闭卡片后，可随时在这里重新打开。',8,muted=True,wraplength=scale(root,700)).pack(anchor='w')
 
     settings=app.pages['卡片设置'].body
@@ -153,6 +157,9 @@ def build_ui(app, data_path):
     app.edit_theme_button.configure(state='normal' if app.theme_id.startswith('custom_') else 'disabled')
 
     label(appearance,'挑选喜欢的颜色，也可以创建自己的主题。',8,muted=True).pack(anchor='w',pady=(4,0))
+    app.reduce_motion=tk.BooleanVar(value=root.reduce_motion)
+    ttk.Checkbutton(appearance,text='减少动态效果',variable=app.reduce_motion,
+                    command=app.set_reduce_motion).pack(anchor='w',pady=(scale(root,12),0))
     app.fields={}
     groups=[('展示节奏','卡片开启后按此间隔换词；也可随时手动切换。',[
         ('interval','单词轮换','3–3600 秒，默认 120 秒')]),

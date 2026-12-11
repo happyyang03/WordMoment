@@ -4,6 +4,7 @@ MIT licensed. No React runtime or copied upstream implementation is used.
 """
 import sys
 import re
+import time
 import tkinter as tk
 from tkinter import font as tkfont, ttk
 
@@ -123,15 +124,59 @@ def label(parent, text='', size=10, weight='normal', muted=False, **kwargs):
                     anchor='w', justify='left', **kwargs)
 
 
+def animate(widget, attribute, target, duration=140):
+    """Interruptible scalar transition; one timer per attribute, cleaned on destroy."""
+    if not hasattr(widget, '_animations'):
+        widget._animations = {}
+        def destroyed(event):
+            if event.widget == widget:
+                for timer, _ in widget._animations.values():
+                    widget.after_cancel(timer)
+                widget._animations.clear()
+        widget.bind('<Destroy>', destroyed, add='+')
+    previous = widget._animations.pop(attribute, None)
+    if previous:
+        widget.after_cancel(previous[0])
+    start = getattr(widget, attribute, target)
+    if getattr(widget._root(), 'reduce_motion', False) or start == target:
+        setattr(widget, attribute, target)
+        widget.draw()
+        return
+    began = time.monotonic()
+    def step():
+        progress = min(1, (time.monotonic() - began) * 1000 / duration)
+        eased = 1 - (1 - progress) ** 3
+        setattr(widget, attribute, start + (target - start) * eased)
+        widget.draw()
+        if progress < 1:
+            widget._animations[attribute] = (widget.after(16, step), target)
+        else:
+            widget._animations.pop(attribute, None)
+    widget._animations[attribute] = (widget.after(16, step), target)
+
+
+def finish_animations(widget):
+    for attribute, (timer, target) in list(getattr(widget, '_animations', {}).items()):
+        widget.after_cancel(timer)
+        setattr(widget, attribute, target)
+    if getattr(widget, '_animations', None):
+        widget._animations.clear()
+        widget.draw()
+    for child in widget.winfo_children():
+        finish_animations(child)
+
+
 class Button(tk.Canvas):
     """Rounded button with mouse, keyboard, focus and disabled states."""
     def __init__(self, parent, text='', command=None, variant='outline', compact=False,
                  takefocus=True, anchor='center', width=None, pixel=False, **kwargs):
         self.text, self.command, self.variant = text, command, variant
         self.hover = self.pressed = self.focused = self.disabled = False
+        self._hover_amount = 0.0
         self.anchor, self.fixed_width, self.compact = anchor, width, compact
         self.pixel = pixel
         cursor = kwargs.pop('cursor', 'hand2')
+        self._normal_cursor = cursor
         super().__init__(parent, bg=parent.cget('bg'), highlightthickness=0,
                          bd=0, takefocus=takefocus, cursor=cursor, **kwargs)
         self.font = tkfont.Font(root=self._root(),family=FONT,size=-12) if pixel else app_font(parent,9 if compact else 10)
@@ -161,6 +206,9 @@ class Button(tk.Canvas):
                 changed = True
         if 'state' in kwargs:
             self.disabled = kwargs.pop('state') == 'disabled'
+            kwargs['cursor'] = 'arrow' if self.disabled else self._normal_cursor
+            if self.disabled:
+                self.hover = self.pressed = False
             changed = True
         result = super().configure(**kwargs)
         if changed and hasattr(self,'font'):
@@ -171,9 +219,9 @@ class Button(tk.Canvas):
     config = configure
 
     def _hover(self, active):
-        self.hover = active
+        self.hover = active and not self.disabled
         if not active: self.pressed = False
-        self.draw()
+        animate(self, '_hover_amount', float(self.hover))
 
     def _focus(self, active):
         self.focused = active
@@ -203,19 +251,21 @@ class Button(tk.Canvas):
         self.delete('all')
         w,h = self.winfo_width(), self.winfo_height()
         if w<2 or h<2: return
+        amount = 1.0 if self.pressed else self._hover_amount
         primary = self.variant in ('primary','destructive')
         if primary:
-            bg=COLORS['primary_hover'] if self.hover or self.pressed else COLORS['primary']
+            bg=blend(COLORS['primary'],amount,COLORS['primary_hover'])
             if self.variant == 'destructive':
-                bg='#b91c1c' if self.hover or self.pressed else '#dc2626'
+                bg=blend('#dc2626',amount,'#b91c1c')
             fg='#ffffff' if self.variant=='destructive' else COLORS['primary_fg']
         elif self.variant=='header':
-            bg=blend(COLORS['header'],.14,COLORS['header_fg']) if self.hover or self.pressed else COLORS['header']
+            bg=blend(COLORS['header'],.14*amount,COLORS['header_fg'])
             fg=COLORS['header_fg']
         elif self.variant=='selected':
             bg,fg=COLORS['selection'],COLORS['selection_fg']
         else:
-            bg=COLORS['secondary'] if self.hover or self.pressed or self.variant in ('secondary','selected') else self.cget('bg')
+            base='#'+''.join(f'{value//257:02x}' for value in self.winfo_rgb(self.cget('bg')))
+            bg=COLORS['secondary'] if self.variant=='secondary' else blend(base,amount,COLORS['secondary'])
             fg=COLORS['accent_text'] if self.variant=='selected' else COLORS['foreground']
         if self.disabled:
             bg,fg=COLORS['secondary'],COLORS['muted']
@@ -224,7 +274,7 @@ class Button(tk.Canvas):
         if primary and self.variant!='destructive' and luminance(bg)>.8:outline=COLORS['border']
         if self.focused and not self.disabled: outline=COLORS['header_fg'] if self.variant=='header' else COLORS['ring']
         rounded(self,1,1,w-1,h-1,scale(self,7),fill=bg,outline=outline,width=2 if self.focused else 1)
-        self.create_text(scale(self,14) if self.anchor=='w' else w/2,h/2,
+        self.create_text(scale(self,14) if self.anchor=='w' else w/2,h/2+(1 if self.pressed and not self.disabled else 0),
                          anchor='w' if self.anchor=='w' else 'center',text=self.text,fill=fg,font=self.font)
 
 
@@ -232,8 +282,21 @@ class Switch(Button):
     """Theme-aware pill switch; click, Space and Enter share one state change."""
     def __init__(self,parent,variable,command=None):
         self.variable,self.onchange=variable,command
+        self._switch_position = float(bool(variable.get()))
+        self._switch_target = self._switch_position
         super().__init__(parent,width=64)
-        self.variable.trace_add('write',lambda *args:self.draw() if self.winfo_exists() else None)
+        self._trace = self.variable.trace_add('write', self._changed)
+        self.bind('<Destroy>', self._destroyed, add='+')
+
+    def _destroyed(self, event):
+        if event.widget == self:
+            self.variable.trace_remove('write', self._trace)
+
+    def _changed(self, *args):
+        target = float(bool(self.variable.get()))
+        if target != self._switch_target:
+            self._switch_target = target
+            animate(self, '_switch_position', target, duration=160)
 
     def invoke(self):
         if not self.disabled:
@@ -245,18 +308,60 @@ class Switch(Button):
         self.delete('all')
         w,h=self.winfo_width(),self.winfo_height()
         if w<2 or h<2:return
-        active=self.variable.get()
         pad=scale(self,5);diameter=h-2*pad
-        color=COLORS['selection'] if active else '#d4d4d8'
+        color=blend(COLORS['border'],self._switch_position,COLORS['selection'])
         if self.disabled:color=COLORS['border']
         if self.hover and not self.disabled:color=blend(color,.08,'#000000')
         if self.focused:
             rounded(self,1,1,w-1,h-1,h/2,fill=self.cget('bg'),outline=COLORS['ring'],width=2)
         rounded(self,pad,pad,w-pad,h-pad,diameter/2,fill=color,outline=color,tags='track')
-        x=w-pad-diameter if active else pad
+        x=pad+(w-2*pad-diameter)*self._switch_position
         inset=scale(self,2)
         self.create_oval(x+inset,pad+inset,x+diameter-inset,h-pad-inset,
                          fill='#ffffff',outline='#ffffff',tags='thumb')
+
+
+class FeedbackBar(tk.Frame):
+    """Shared, non-modal feedback; a newer action replaces the previous timeout."""
+    def __init__(self, parent, variable, timeout=6000):
+        super().__init__(parent, bg=COLORS['background'], padx=scale(parent, 28),
+                         pady=scale(parent, 10))
+        self.variable, self.timeout = variable, timeout
+        self._timer = None
+        self.badge = themed(label(self, '就绪', 9, 'bold'), foreground='accent_text')
+        self.badge.pack(side='left', padx=(0, scale(self, 14)))
+        self.close_button = Button(self, text='×', compact=True, width=28,
+                                   variant='ghost', command=self.clear)
+        self.message = label(self, textvariable=variable, size=9, muted=True)
+        self.message.pack(side='left', fill='x', expand=True)
+        self.bind('<Configure>', self._resize)
+        self.bind('<Destroy>', self._destroyed, add='+')
+
+    def _resize(self, event):
+        available = event.width - 2*scale(self,28) - self.badge.winfo_reqwidth() - scale(self,70)
+        self.message.configure(wraplength=max(scale(self,120), available))
+
+    def _cancel(self):
+        if self._timer is not None:
+            self.after_cancel(self._timer)
+            self._timer = None
+
+    def _destroyed(self, event):
+        if event.widget == self:
+            self._cancel()
+
+    def show(self, text):
+        self._cancel()
+        self.variable.set(text)
+        self.badge.configure(text='操作反馈')
+        self.close_button.pack(side='right', before=self.message, padx=(scale(self,8),0))
+        self._timer = self.after(self.timeout, self.clear)
+
+    def clear(self):
+        self._cancel()
+        self.variable.set('离线可用，记录保存在本机。')
+        self.badge.configure(text='就绪')
+        self.close_button.pack_forget()
 
 
 class Card(tk.Canvas):
@@ -375,7 +480,7 @@ class ThemeSwatch(Button):
         w,h=self.winfo_width(),self.winfo_height()
         if w<2 or h<2:return
         chosen=self.theme_name==CURRENT_THEME
-        rounded(self,1,1,w-1,h-1,scale(self,8),fill=COLORS['secondary'] if chosen else 'white',
+        rounded(self,1,1,w-1,h-1,scale(self,7),fill=COLORS['secondary'] if chosen else blend('#ffffff',self._hover_amount,COLORS['subtle']),
                 outline=COLORS['primary'] if chosen or self.focused else COLORS['border'],width=2 if chosen or self.focused else 1)
         x=scale(self,19);r=scale(self,7)
         self.create_oval(x-r,h/2-r,x+r,h/2+r,fill=THEMES[self.theme_name][1],outline='#c4c4ca')

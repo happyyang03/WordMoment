@@ -14,7 +14,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from . import config
 from .views import build_ui, build_floating
-from .ui import FONT, apply_ui_font_size, COLORS, THEMES, ThemeSwatch, set_theme, repaint_theme, load_custom_themes, normalize_color
+from .ui import FONT, apply_ui_font_size, COLORS, THEMES, ThemeSwatch, set_theme, repaint_theme, load_custom_themes, normalize_color, finish_animations
 from .vocabulary import LibraryManager
 from .repositories import ProgressRepository as _ProgressRepository
 from .services import MaintenanceService
@@ -88,7 +88,7 @@ class App:
         self.card = None
         self.last_id = None
         self.next_at = 0
-        root.title(f'{APP_NAME} · 仪表盘')
+        root.title(f'{APP_NAME} · 学习首页')
         scale = max(1, float(root.tk.call('tk', 'scaling')) / (96/72))
         root.geometry(f'{min(int(1120*scale),root.winfo_screenwidth()-60)}x{min(int(780*scale),root.winfo_screenheight()-100)}')
         root.minsize(min(int(980*scale),root.winfo_screenwidth()-60), min(int(640*scale),root.winfo_screenheight()-100))
@@ -100,6 +100,7 @@ class App:
         defaults = default_card_config(root)
         self.config = {key: int(store.get(key, value)) for key, value in defaults.items()}
         root.ui_font_size=max(8,min(14,self.config['ui_font_size']))
+        root.reduce_motion=bool(store.get('reduce_motion',False))
         self.config['ui_font_size']=root.ui_font_size
         self.period = self.config['interval']
         load_custom_themes(store.get('custom_themes',[]))
@@ -119,19 +120,27 @@ class App:
             logging.getLogger(__name__).warning('%s失败：%s', label, exc)
 
     def refresh_list(self):
+        query = self.search.get().strip().casefold()
+        mode = self.filter.get()
+        rows = [w for w in self.store.annotated(self.list_library)
+                if (not query or query in (w[1] + ' ' + w[2]).casefold())
+                and (mode != '已标熟' or w[3])
+                and (mode != '重点关注' or w[4])
+                and (mode != '待展示' or not w[3])]
+        context = (self.list_library, query, mode)
+        signature = (context, rows)
+        if signature == getattr(self, '_list_signature', None):
+            return
+        same_context = context == getattr(self, '_list_context', None)
+        scroll = self.tree.yview()
+        focused = self.tree.focus()
         selected = self.tree.selection()
         self.tree.delete(*self.tree.get_children())
-        query = self.search.get().strip().casefold()
         visible = 0
         self.list_rows={}
         self.painted_selection=set()
         if hasattr(self,'word_selection'):self.word_selection.clear_hover()
-        for w in self.store.annotated(self.list_library):
-            if query and query not in (w[1] + ' ' + w[2]).casefold():
-                continue
-            if self.filter.get() == '已标熟' and not w[3]: continue
-            if self.filter.get() == '重点关注' and not w[4]: continue
-            if self.filter.get() == '待展示' and w[3]: continue
+        for w in rows:
             state = ('已标熟' if w[3] else '待展示') + (' · 重点' if w[4] else '')
             index = visible
             visible += 1
@@ -140,10 +149,18 @@ class App:
         retained = [item for item in selected if self.tree.exists(item)]
         if retained:
             self.tree.selection_set(retained)
+        if same_context:
+            if focused and self.tree.exists(focused):
+                self.tree.focus(focused)
+            if scroll:
+                self.tree.yview_moveto(scroll[0])
+        else:
+            self.tree.yview_moveto(0)
+        self._list_signature, self._list_context = signature, context
         self.list_summary.set(f'当前结果 {visible} 条 · 点击单词查看详情；开启多选模式可批量选择' if visible else '没有找到单词，可以调整搜索条件或添加词汇。')
         self.selection_changed()
 
-    def refresh(self):
+    def refresh(self, update_list=True):
         a, b, c, d = self.store.stats()
         rows = self.store.annotated(self.active_library)
         self.library_size=len(rows)
@@ -155,7 +172,8 @@ class App:
         self.statistics.set(f'今日接触 {b} 个不同词条  ·  累计接触 {d} 个  ·  当前词库 {len(rows)} 条')
         self.count.set(f'当前展示：{self.current_library_name()} · {len(rows)} 条词汇')
         self.rhythm.set(f'每 {self.period} 秒自动换词\n也可以随时点击“下一词”')
-        self.refresh_list()
+        if update_list:
+            self.refresh_list()
         self.update_display_controls()
 
     def change_theme(self, name):
@@ -206,7 +224,14 @@ class App:
         self.word_selection.clear()
 
     def notify(self, text):
-        self.notice.set(text)
+        self.feedback.show(text)
+
+    def set_reduce_motion(self):
+        self.root.reduce_motion=bool(self.reduce_motion.get())
+        self.store.set('reduce_motion',self.root.reduce_motion)
+        if self.root.reduce_motion:
+            finish_animations(self.root)
+        self.notify('已减少动态效果。' if self.root.reduce_motion else '已开启轻量动态效果。')
 
     def save(self):
         try:
@@ -233,7 +258,9 @@ class App:
     def reset_settings(self):
         self.config=default_card_config(self.root)
         self.clamp_geometry()
-        self.store.set_many({**self.config,'theme':'black'})
+        self.store.set_many({**self.config,'theme':'black','reduce_motion':False})
+        self.root.reduce_motion=False
+        self.reduce_motion.set(False)
         for key,value in self.config.items():self.fields[key].set(str(value))
         apply_ui_font_size(self.root,self.config['ui_font_size'])
         self.period=self.config['interval']
@@ -290,6 +317,8 @@ class App:
         elif self.card and word_id == self.last_id:
             self.priority_button.configure(text='取消重点' if value else '重点关注')
         self.refresh()
+        self.notify(('已标熟。' if value else '已撤销标熟。') if field=='mastered'
+                    else ('已加入重点关注。' if value else '已取消重点关注。'))
 
     def mark_current(self, field):
         if self.last_id:
@@ -375,7 +404,7 @@ class App:
         self.last_id = word[0]
         self.store.record(word[0])
         self.next_at = time.monotonic() + self.period
-        self.refresh()
+        self.refresh(update_list=False)
 
     def tick(self):
         now = time.monotonic()

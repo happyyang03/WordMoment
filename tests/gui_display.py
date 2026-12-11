@@ -78,7 +78,7 @@ def run():
             assert '词库为空' in app.status.get()
             app.library_choice.set(original_name);app.select_library();tick_at(app.next_at+1)
             assert app.card.winfo_viewable()
-            app.tabs.select(app.pages['仪表盘']);root.update()
+            app.tabs.select(app.pages['学习首页']);root.update()
             if '--capture' in sys.argv:
                 from PIL import ImageGrab
                 output=Path(sys.argv[sys.argv.index('--capture')+1])
