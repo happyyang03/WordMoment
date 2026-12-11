@@ -87,6 +87,9 @@ class App:
         self.dialogs = []
         self.card_enabled = bool(store.get('card_enabled',False))
         self.card = None
+        self.mask_english = tk.BooleanVar(master=root, value=bool(store.get('mask_english', False)))
+        self.mask_meaning = tk.BooleanVar(master=root, value=bool(store.get('mask_meaning', False)))
+        self._card_revealed = set()
         self.last_id = None
         self.next_at = 0
         root.title(f'{APP_NAME} · 学习首页')
@@ -257,6 +260,30 @@ class App:
             finish_animations(self.root)
         self.notify('已减少动态效果。' if self.root.reduce_motion else '已开启轻量动态效果。')
 
+    def save_card_masks(self):
+        self.store.set_many({'mask_english':self.mask_english.get(),
+                             'mask_meaning':self.mask_meaning.get()})
+        self._card_revealed.clear()
+        self.update_card_masks()
+        self.notify('卡片遮盖设置已保存，点击遮盖区域可显示内容。')
+
+    def update_card_masks(self):
+        if self.card is None:
+            return
+        for part, variable, widget in (
+                ('english',self.mask_english,self.word_mask),
+                ('meaning',self.mask_meaning,self.meaning_mask)):
+            if variable.get() and part not in self._card_revealed:
+                widget.place(x=0,y=0,relwidth=1,relheight=1,bordermode='outside')
+                widget.lift()
+            else:
+                widget.place_forget()
+
+    def reveal_card_part(self, part):
+        self._card_revealed.add(part)
+        self.update_card_masks()
+        return 'break'
+
     def save(self):
         try:
             values = {k: int(v.get()) for k,v in self.fields.items()}
@@ -282,7 +309,12 @@ class App:
     def reset_settings(self):
         self.config=default_card_config(self.root)
         self.clamp_geometry()
-        self.store.set_many({**self.config,'theme':'black','reduce_motion':False})
+        self.store.set_many({**self.config,'theme':'black','reduce_motion':False,
+                             'mask_english':False,'mask_meaning':False})
+        self.mask_english.set(False)
+        self.mask_meaning.set(False)
+        self._card_revealed.clear()
+        self.update_card_masks()
         self.root.reduce_motion=False
         self.reduce_motion.set(False)
         for key,value in self.config.items():self.fields[key].set(str(value))
@@ -437,6 +469,8 @@ class App:
         self.meaning_label.delete('1.0', 'end')
         self.meaning_label.insert('1.0', word[2])
         self.meaning_label.configure(state='disabled')
+        self._card_revealed.clear()
+        self.update_card_masks()
         self.priority_button.configure(text='取消重点' if word[4] else '重点关注')
         self.apply_geometry()
         if sys.platform == 'win32':

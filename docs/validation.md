@@ -37,6 +37,7 @@ python tests/gui_responsiveness.py
 python tests/gui_all_libraries.py
 python tests/gui_stress.py
 python tests/gui_card_geometry.py
+python tests/gui_masking.py
 ```
 
 | 脚本 | 检查内容 |
@@ -50,10 +51,11 @@ python tests/gui_card_geometry.py
 | gui_all_libraries.py | 全部词库搜索、来源详情、相同及不同释义、标记和删除范围 |
 | gui_stress.py | 连续换词、主题与标记切换、词库写入和导出、计时器与数据库重启检查 |
 | gui_card_geometry.py | 模拟多屏负坐标、拖动缩放、最小尺寸、复位、保存与重启 |
+| gui_masking.py | 英文及释义独立遮盖、点击显示、下一词重新遮盖、尺寸适配与设置保存 |
 
 ## 本机验证记录（2026-12-11）
 
-Windows / Python 3.13.9：60 项单元测试及上述九组窗口脚本通过。多屏边界使用模拟数据验证，未进行多台物理显示器的完整实机验收。连续操作测试不替代长期挂机验收。
+Windows / Python 3.13.9：60 项单元测试及上述十组窗口脚本通过。多屏边界使用模拟数据验证，未进行多台物理显示器的完整实机验收。连续操作测试不替代长期挂机验收。
 
 本轮代码、数据、报告与构建检查见[项目复查记录](review.md)。
 

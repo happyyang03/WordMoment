@@ -163,6 +163,11 @@ def build_ui(app, data_path):
     ttk.Checkbutton(appearance,text='减少动态效果',variable=app.reduce_motion,
                     command=app.set_reduce_motion).pack(anchor='w',pady=(scale(root,12),0))
     app.fields={}
+    masks=card(settings,'卡片遮盖','点击遮盖区域显示内容；切换单词后重新遮盖。选择后立即保存。',fill='x',pady=(0,scale(root,18)))
+    ttk.Checkbutton(masks,text='遮盖英文',variable=app.mask_english,
+                    command=app.save_card_masks).pack(anchor='w')
+    ttk.Checkbutton(masks,text='遮盖释义',variable=app.mask_meaning,
+                    command=app.save_card_masks).pack(anchor='w')
     groups=[('展示节奏','卡片开启后按此间隔换词；也可随时手动切换。',[
         ('interval','单词轮换','3–3600 秒，默认 120 秒')]),
         ('文字大小','界面与浮卡分别调整；保存后立即生效，并保留到下次打开。',[
@@ -319,6 +324,12 @@ def build_floating(app):
                               bg='white',fg=COLORS['foreground'],selectbackground=COLORS['secondary'],
                               selectforeground=COLORS['foreground'],takefocus=False,highlightthickness=0)
     app.meaning_label.pack(fill='both',expand=True)
+    app.word_mask=themed(tk.Label(app.word_label,text='点击显示英文',font=(FONT,-14),
+        cursor='hand2',anchor='center',takefocus=False),background='subtle',foreground='accent_text')
+    app.meaning_mask=themed(tk.Label(app.meaning_label,text='点击显示释义',font=(FONT,-14),
+        cursor='hand2',anchor='center',takefocus=False),background='subtle',foreground='accent_text')
+    app.word_mask.bind('<Button-1>',lambda event:app.reveal_card_part('english'))
+    app.meaning_mask.bind('<Button-1>',lambda event:app.reveal_card_part('meaning'))
     app.resize_grips={}
     for direction, placement, cursor in [
         ('n',dict(relx=0,rely=0,relwidth=1,height=6),'sb_v_double_arrow'),
