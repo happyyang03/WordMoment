@@ -72,6 +72,8 @@ class App:
         self.root, self.store = root, store
         self.libraries = libraries or LibraryManager(library_dir(), ROOT / 'data' / 'v2')
         self.maintenance = MaintenanceService(store, self.libraries)
+        self.next_maintenance = time.monotonic() + config.MAINTENANCE_INTERVAL
+        self._run_maintenance('启动维护')
         library_warnings = self.libraries.synchronize(store)
         self.available_libraries = self.libraries.libraries()
         if not self.available_libraries:
@@ -108,7 +110,13 @@ class App:
         self.refresh()
         if library_warnings:
             self.notify('部分词库未加载：' + '；'.join(library_warnings)[:180])
-        self.timer_id = root.after(500, self.tick)
+        self.timer_id = root.after(config.CARD_TICK_MS, self.tick)
+
+    def _run_maintenance(self, label):
+        try:
+            self.maintenance.run_periodic()
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            logging.getLogger(__name__).warning('%s失败：%s', label, exc)
 
     def refresh_list(self):
         selected = self.tree.selection()
@@ -370,13 +378,17 @@ class App:
         self.refresh()
 
     def tick(self):
+        now = time.monotonic()
+        if now >= self.next_maintenance:
+            self.next_maintenance = now + config.MAINTENANCE_INTERVAL
+            self._run_maintenance('周期维护')
         if not self.dialogs:
             self.update_display_controls()
             if not self.card_enabled or not self.can_display:
                 self.hide()
-            elif time.monotonic() >= self.next_at or not self.card or not self.card.winfo_viewable():
+            elif now >= self.next_at or not self.card or not self.card.winfo_viewable():
                 self.show_word()
-        self.timer_id = self.root.after(500, self.tick)
+        self.timer_id = self.root.after(config.CARD_TICK_MS, self.tick)
 
     def current_library_name(self):
         return next((lib.name for lib in self.available_libraries if lib.id == self.active_library), '')
@@ -614,26 +626,40 @@ class App:
 
 
 def main():
-    folder = data_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    configure_logging(folder)
-    instance = SingleInstance(folder)
-    if not instance.acquire():
-        messagebox.showerror(APP_NAME, '词刻已在运行，请勿重复启动。')
-        return
-    store = Store(folder / 'words.sqlite3')
-    enable_dpi_awareness()
-    root = tk.Tk()
+    instance = store = root = None
     try:
+        folder = data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        configure_logging(folder)
+        instance = SingleInstance(folder)
+        if not instance.acquire():
+            messagebox.showerror(APP_NAME, '词刻已在运行，请勿重复启动。')
+            return
+        store = Store(folder / 'words.sqlite3')
+        enable_dpi_awareness()
+        root = tk.Tk()
         App(root, store)
         root.mainloop()
-    except (OSError, ValueError, sqlite3.Error) as exc:
+    except (OSError, ValueError, sqlite3.Error, tk.TclError) as exc:
         logging.getLogger(__name__).exception('启动或运行失败')
-        messagebox.showerror('词库启动失败', str(exc))
-        store.db.close()
-        root.destroy()
+        try:
+            messagebox.showerror('词库启动失败', str(exc))
+        except tk.TclError:
+            logging.getLogger(__name__).error('无法显示错误窗口')
     finally:
-        instance.release()
+        try:
+            try:
+                if store is not None:
+                    store.close()
+            finally:
+                if root is not None:
+                    try:
+                        root.destroy()
+                    except tk.TclError:
+                        pass  # 正常退出时窗口可能已经被 App.quit 销毁。
+        finally:
+            if instance is not None:
+                instance.release()
 
 
 if __name__ == '__main__':

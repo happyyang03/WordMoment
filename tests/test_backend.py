@@ -1,14 +1,18 @@
 """后端基础能力回归：配置、领域逻辑、迁移、并发与维护。"""
 from pathlib import Path
+import hashlib
 import sqlite3
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
-from wordmoment import config, domain, maintenance, migrations
+from wordmoment import config, domain, maintenance, migrations, vocabulary
+from wordmoment import concurrency
 from wordmoment.concurrency import SingleInstance, exclusive_file_lock
 
 
@@ -70,10 +74,107 @@ class ConcurrencyTests(unittest.TestCase):
             second.release()
             with exclusive_file_lock(root / 'words.tsv'):
                 self.assertTrue((root / '.lock').exists())
+                with exclusive_file_lock(root / 'words.tsv'):
+                    self.assertTrue((root / '.lock').exists())
             self.assertFalse((root / '.running').exists())
+
+    def test_crash_leftover_is_recoverable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            first = SingleInstance(root)
+            self.assertTrue(first.acquire())
+            first._stop.set()
+            first._thread.join()
+            first._lock_stream.close()  # 模拟进程退出时内核释放句柄。
+            first.acquired = False
+            (root / '.running' / 'pid').write_text('99999999', encoding='ascii')
+            with patch('wordmoment.concurrency._pid_alive', return_value=False):
+                second = SingleInstance(root)
+                self.assertTrue(second._stale())
+                self.assertTrue(second.acquire())
+                self.assertTrue((root / '.running' / 'pid').exists())
+                self.assertNotEqual(
+                    (root / '.running' / 'pid').read_text(encoding='ascii'),
+                    '99999999')
+            second.release()
+            self.assertFalse((root / '.running').exists())
+
+    def test_long_running_instance_is_not_stale(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            instance = SingleInstance(root)
+            self.assertTrue(instance.acquire())
+            old = time.time() - 10 * 24 * 3600
+            import os
+            os.utime(root / '.running', (old, old))
+            with patch('wordmoment.concurrency._pid_alive', return_value=True):
+                self.assertFalse(SingleInstance(root)._stale())
+            (root / '.running' / 'stamp').write_text(str(old), encoding='ascii')
+            with patch('wordmoment.concurrency._pid_alive', return_value=True):
+                self.assertTrue(SingleInstance(root)._stale())
+            instance.release()
+
+
+class LibraryLockTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        seed = self.root / 'seed.tsv'
+        seed.write_bytes(vocabulary.tsv_bytes([('hello', 'int. 你好')]))
+        self.manager = vocabulary.LibraryManager(self.root / '词库', seed)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_read_verify_write_is_serialized(self):
+        lib = self.manager.libraries()[0]
+        source = self.root / 'incoming.tsv'
+        source.write_bytes(vocabulary.tsv_bytes([('world', 'n. 世界')]))
+        report = self.manager.inspect(source, mode='existing', target_id=lib.id)
+        started, proceed, done = threading.Event(), threading.Event(), threading.Event()
+        original_read = self.manager.read
+        observed = {}
+
+        def paused_read(library):
+            started.set()
+            proceed.wait(5)
+            return original_read(library)
+
+        self.manager.read = paused_read
+
+        def commit():
+            try:
+                self.manager.commit(report, confirmed=True)
+                observed['ok'] = True
+            except Exception as exc:
+                observed['error'] = str(exc)
+            finally:
+                done.set()
+
+        worker = threading.Thread(target=commit)
+        worker.start()
+        self.assertTrue(started.wait(5))
+        self.assertFalse(done.wait(0.3), '校验到写入之间未持锁')
+        proceed.set()
+        self.assertTrue(done.wait(5))
+        self.assertTrue(observed.get('ok'), observed)
+        self.assertEqual(
+            [row[0] for row in self.manager.read(lib)], ['hello', 'world'])
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_periodic_maintenance_runs_all_tasks(self):
+        from wordmoment.services import MaintenanceService
+
+        calls = []
+        service = MaintenanceService(object())
+        service.compact_events = lambda: calls.append('events') or 1
+        service.prune_backups = lambda: calls.append('backups') or 2
+        service.rebuild_daily_stats = lambda: calls.append('daily') or 3
+        self.assertEqual(
+            service.run_periodic(), {'events': 1, 'backups': 2, 'daily_days': 3})
+        self.assertEqual(calls, ['events', 'backups', 'daily'])
+
     def test_backup_prune_event_retention_and_rollup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

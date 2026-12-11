@@ -1,59 +1,90 @@
-# 词刻 0.3 开发说明
+# 词刻开发说明
 
-运行使用 Python 3.10+ 和 Tk，无第三方运行依赖。python app.py；可安装源码包后使用 wordmoment。UI 仍是 Tk 原生 shadcn 风格实现。
+项目使用 Python 3.10+ 和 Tkinter，无第三方运行依赖。源码入口为 `python app.py`，安装 Python 包后可使用 `wordmoment` 命令。
 
-## 新数据模型
+## 项目结构
 
-vocabulary.py 仅接受 CSV/TSV 两列 english、meaning；schema_version=2。meanings.py 将已知词性标记分组并置于各行开头，同词性合并，a./ad. 规范为 adj./adv.，不推断缺失词性，去除可识别音标。磁盘 CSV/TSV 用标准引号保存真实换行；空库只有表头。
+```text
+WordMoment/
+├─ app.py                   源码启动入口
+├─ pyproject.toml           包元数据与构建配置
+├─ src/wordmoment/          应用代码、默认数据及图标
+├─ tests/                   单元测试与窗口检查
+├─ tools/                   数据转换工具
+├─ 词库/                    源码运行时的词库目录
+└─ docs/                    开发、主题和测试说明
+```
 
-catalog.json 声明四本默认词库，ID 分别 cet4/cet6/postgraduate/ielts。各书是独立可编辑 TSV，种子只在目录缺失时复制，更新不覆盖已有 v2 数据。四本分别支持默认备份与恢复，自定义库不备份。
+## 数据模型
 
-Store.words 为 id、english、meaning，annotated 追加 mastered、priority。旧 pos 索引首次启动删除，旧曝光词条 ID 改为负数隔离并保留统计，旧词库文件已由本次升级删除；不再将旧缓存导出为历史词库。英文级标记保留。词库文件是内容来源，SQLite 是索引与进度。
+`vocabulary.py` 负责 CSV / TSV 文件的读取与导入检查。词条字段为 `english`、`meaning`，词库元数据的 `schema_version` 为 2。
+
+`meanings.py` 负责释义规范化：按词性分组，同词性内容合并，a./ad. 规范为 adj./adv.，清理可识别音标。多行字段使用标准 CSV / TSV 引号规则保存。
+
+`catalog.json` 定义四本默认词库，ID 为 cet4、cet6、postgraduate、ielts。各词库独立存放；目录缺失时从包内种子数据创建。系统词库支持修改前备份及恢复。
+
+词库文件保存词条内容，SQLite 保存索引、展示记录、英文级标记和设置。`Store.words()` 返回 id、english、meaning，`annotated()` 追加 mastered、priority。
 
 ## 界面
 
-单个填写两栏。上传自动检查后弹窗确认，核对源与目标哈希。新建为空白，独立列表选择与红色删除保留。列表显示第一词性预览，单选后下方显示完整多行释义；浮卡没有词性专栏。四本系统词库的恢复下拉不包含自定义库。
+界面由仪表盘、卡片设置、词库导入、单词列表和桌面浮卡组成。
+
+添加单词使用英文、释义两个输入字段。批量导入提供检查结果与确认弹窗，提交时核对源文件和目标词库哈希。单词列表支持独立切库、搜索、状态筛选、详情、多选与删除确认。系统词库可分别恢复。
+
+浮卡支持展示开关、自动与手动换词、标熟、重点关注、拖动和外观设置。
 
 ## 转换与来源
 
-tools/convert_word_vocab.py 专门读取给定的两份 Word 二进制文件与两份 DOCX。旧 Word 按 CFB FAT、FIB、CLX 片段表读取正文；DOCX 按表格单元格提取。仅处理这批已核验材料，不是通用 Word 上传器。源文件只读，转换报告包含哈希、原记录数、合并重复、显式修正及原文缺项。Word 格式不是用户上传选项。
+`tools/convert_word_vocab.py` 用于整理默认词库的 Word 材料。二进制 Word 文件按 CFB FAT、FIB、CLX 片段表读取正文；DOCX 按表格单元格提取。
 
-原始数据授权尚未验证，代码 MIT 不覆盖这些词汇内容。旧许可、来源资料与原三列测试工具保留在 docs/archive/v1，仅供追溯，不在运行或测试路径，实际旧词库 TSV 已删除。
+`data/v2/conversion-report.json` 保存源文件哈希、记录数量、重复合并和修正记录。历史词库的来源及许可材料位于 `docs/archive/`。
 
 ## 验证与构建
 
-python -m unittest discover -s tests -v
-python tests/gui_v2.py
+测试命令与覆盖内容见[测试说明](validation.md)。
 
-窗口检查使用临时目录。pyproject 打包 data/v2 与独立 assets 图标，用户词库目录排除在发布包外。未提供包含 Python/Tk 的 EXE 安装包，多进程同时修改和其他桌面平台仍未实机验证。
+`pyproject.toml` 使用 setuptools 构建，包内包含 `data/v2/` 和 `assets/`，用户词库目录独立保存。构建命令：
 
-## 可选主题与列表反馈
+```sh
+python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
+```
 
-主题与来源见 themes.md。设置页立即应用并持久保存，repaint 不销毁控件。Treeview 选中状态使用主题色和自动对比文字，极浅主题适当加深底色；焦点转移不变灰。selection.py 仅在多选模式启用勾选、Ctrl 切换、Shift 范围、方向键、空格和清空，关闭模式收回单选；悬停只影响未选中背景。refresh_list 构建可见行缓存，selection_changed 从缓存即时更新勾选、详情边框/标题及数量，不在每次点击时重新查询整本词库。筛选只保留仍可见的已选词条，避免误删隐藏结果。
+构建环境需安装 setuptools 和 wheel。
 
-python tests/gui_theme_selection.py 检查真实鼠标和键盘事件、主题切换不丢选择、失焦颜色保持、重开保存、过滤边界和浮卡。可选 --capture 路径仅截应用窗口，需 Pillow；正常检查无额外依赖。
+## 主题与列表反馈
 
-## 独立界面与浮卡字号
+主题配置见[主题说明](themes.md)。主题切换更新现有控件的颜色，并将选择保存到设置中。
 
-ui.app_font 按每个 Tk 根窗口缓存命名字体，以 10 磅为界面基准，动态更新时直接调整字体及按钮尺寸和列表行高，避免重建控件丢失输入。切换主题、新建弹窗继续使用当前字号；弹窗按大字号适当增加尺寸。浮卡英文/释义和操作按钮使用独立像素字号，避免被界面字号叠加；标题绑定 accent_text 语义角色跟随主题。
+`selection.py` 管理单选、多选、Ctrl/Shift 组合选择、方向键、空格和清空操作。`refresh_list()` 构建可见行缓存，`selection_changed()` 更新勾选、详情与数量。筛选后只保留当前可见的选中词条。
 
-## 后端基础结构（后续封装准备）
+## 界面与浮卡字号
 
-本轮只调整非 UI 的后端结构，界面、词库格式、数据库表语义与外部行为保持不变；不做 EXE 打包。
+`ui.app_font()` 按 Tk 根窗口缓存命名字体，界面字号以 10 磅为基准。调整字号时更新字体、按钮尺寸和列表行高。浮卡英文、释义及操作按钮使用独立像素字号。标题通过 `accent_text` 语义角色使用主题色。
+
+## 后端结构
 
 | 模块 | 职责 |
 | --- | --- |
-| `config.py` | 集中路径与环境变量解析，显式传入 platform/home/environ 便于测试 |
-| `domain.py` | 选词候选过滤与权重公式，纯函数、无 IO |
-| `migrations.py` | schema 版本化迁移，`schema_meta` 记录版本；旧三列索引清理逻辑迁入 |
-| `repositories.py` | `ProgressRepository` 承载原 `Store` 的 SQLite 逻辑；`app.Store` 保留为兼容子类 |
-| `concurrency.py` | 单实例锁与词库文件排他锁（Windows msvcrt / POSIX fcntl） |
-| `maintenance.py` | 备份轮换、事件保留期、按日聚合表；默认不删除任何历史数据 |
-| `services.py` | `MaintenanceService` 后端入口，供后续设置页或托盘菜单调用 |
-| `logging_setup.py` | 轮转日志与脱敏诊断摘要，日志写入应用数据目录 |
+| app.py | 启动入口、应用状态与事件协调 |
+| views.py / library_views.py | 页面布局与浮卡布局 |
+| ui.py | 控件、字体、主题配置与重绘 |
+| selection.py | 列表选择与键盘交互 |
+| import_dialogs.py / theme_dialog.py | 导入、删除、新建词库和主题弹窗 |
+| vocabulary.py | 词库读取、检查、导入、删除、备份及同步 |
+| meanings.py | 释义规范化 |
+| config.py | 路径、环境变量与默认参数 |
+| domain.py | 选词候选过滤与权重计算 |
+| migrations.py | SQLite 表结构迁移与版本记录 |
+| repositories.py | 索引、展示记录、标记与设置的 SQLite 访问 |
+| concurrency.py | 单实例锁与可重入词库文件锁 |
+| maintenance.py | 备份轮换、事件保留期与按日汇总 |
+| services.py | 维护任务入口 |
+| logging_setup.py | 轮转日志与诊断信息 |
 
-兼容约束：`wordmoment.app.Store`、`parse_words`、`data_dir`、`library_dir` 保持原有符号；`wordmoment.vocabulary.os.replace` 的调用位置未移动，既有 patch 路径全部有效。
+`wordmoment.app` 导出 `Store`、`parse_words`、`data_dir` 和 `library_dir`。`Store` 继承 `ProgressRepository`。
 
-基础能力默认参数在 `config.py`：`BACKUP_RETENTION=20`、`EVENT_RETENTION_DAYS=0`（不自动清理）、`LOG_RETENTION=3`。启动入口 `main()` 现在会初始化日志并申请单实例锁；异常写入日志后仍弹出错误框。
+默认配置集中于 `config.py`：备份保留 20 份、事件保留期为 0（保留全部记录）、日志保留 3 份轮转文件、维护间隔 3600 秒、卡片检查间隔 500 毫秒。
 
-验证：`python -m unittest discover -s tests -v`（32 项通过）、`tests/gui_v2.py`、`tests/gui_display.py` 均通过。
+启动时初始化日志并申请单实例锁，创建数据库与窗口；退出时释放相关资源。单实例通过 `.instance.lock` 持有操作系统排他锁，`.running` 中的 PID 和心跳用于诊断。锁文件在运行中需保留。
+
+词库修改的读取、校验和写入在同一把文件锁内执行；写入使用临时文件、flush、fsync 和原子替换。启动后及周期检查中执行维护任务，按配置轮换备份、处理事件保留期并重建按日汇总。

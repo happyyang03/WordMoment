@@ -60,7 +60,7 @@ def build_library_page(app, parent):
     app.import_button=Button(row,text='选择文件',command=app.choose_import_file,variant='primary')
     app.import_button.pack(side='left',padx=(0,8))
     label(batch,'选择文件后自动检查，确认后才导入。仅默认词库修改前自动备份。',9,muted=True).pack(anchor='w',pady=(14,6))
-    label(batch,'仅支持 CSV / TSV · 英文、释义两列，不接受旧三列',8,muted=True,wraplength=scale(root,650)).pack(anchor='w')
+    label(batch,'CSV / TSV 文件，按英文、释义填写。',8,muted=True,wraplength=scale(root,650)).pack(anchor='w')
     management=card(parent,'恢复默认词库','仅系统默认词库自动备份，可恢复到首次修改前。',fill='x',pady=(0,scale(root,18)))
     app.system_library_choice=tk.StringVar(value=next(lib.name for lib in app.available_libraries if lib.is_default))
     app.system_library_menu=ttk.Combobox(management,textvariable=app.system_library_choice,values=[lib.name for lib in app.available_libraries if lib.is_default],state='readonly',width=24)

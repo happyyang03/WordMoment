@@ -19,12 +19,16 @@ class ProgressRepository:
     def __init__(self, path, rng=None):
         self.path = Path(path)
         self.db = sqlite3.connect(str(self.path))
-        self.db.create_function('casefold', 1, _casefold, deterministic=True)
-        self.rng = rng or random
-        self.previous_schema = migrations.migrate(self.db)
-        maintenance.ensure_daily_rollup(self.db)
-        self.event_columns = {
-            row[1] for row in self.db.execute('PRAGMA table_info(events)')}
+        try:
+            self.db.create_function('casefold', 1, _casefold, deterministic=True)
+            self.rng = rng or random
+            self.previous_schema = migrations.migrate(self.db)
+            maintenance.ensure_daily_rollup(self.db)
+            self.event_columns = {
+                row[1] for row in self.db.execute('PRAGMA table_info(events)')}
+        except BaseException:
+            self.db.close()
+            raise
 
     def close(self):
         self.db.close()

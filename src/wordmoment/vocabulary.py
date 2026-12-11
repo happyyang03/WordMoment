@@ -62,7 +62,7 @@ def tsv_bytes(rows):
 def atomic_write(path, content):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with exclusive_file_lock(path.parent / '.lock'):
+    with exclusive_file_lock(path):
         fd, temporary = tempfile.mkstemp(prefix='.writing-', dir=path.parent)
         try:
             with os.fdopen(fd, 'wb') as stream:
@@ -154,7 +154,7 @@ def clean_rows(records, report, latest=False, allow_empty=False):
             report.blank += 1
             continue
         if len(row) != 2 or any(isinstance(x, (dict, list, tuple, bool)) for x in row):
-            report.errors.append({'line': number, 'message': '仅支持英文、释义两列，不接受旧三列。'})
+            report.errors.append({'line': number, 'message': '请将每行整理为英文、释义两列。'})
             continue
         raw = tuple('' if x is None else str(x) for x in row)
         cleaned = (re.sub(r'\s+',' ',unicodedata.normalize('NFC',raw[0]).replace('\ufeff','')).strip(), normalize_meaning(unicodedata.normalize('NFC',raw[1]).replace('\ufeff','')))
@@ -239,7 +239,7 @@ class LibraryManager:
         self.warnings=[]
         if self.seed.is_dir():
             catalog=json.loads((self.seed/'catalog.json').read_text(encoding='utf-8'))
-            if catalog.get('schema_version')!=2:raise ValueError('初始词库必须是新版两列格式。')
+            if catalog.get('schema_version')!=2:raise ValueError('请检查初始词库的格式版本。')
             self.builtins={item['id']:(item['name'],self.seed/item['file']) for item in catalog['libraries']}
         else:
             self.builtins={'default':(DEFAULT,self.seed)}
@@ -307,17 +307,18 @@ class LibraryManager:
 
     def delete_words(self, ident, selected, expected_sha256):
         library = self.get(ident)
-        if hashlib.sha256(library.path.read_bytes()).hexdigest() != expected_sha256:
-            raise ValueError('词库已变化，请重新选择要删除的单词。')
-        rows = self.read(library)
-        wanted = {key(row) for row in selected}
-        available = {key(row) for row in rows}
-        if not wanted or not wanted <= available:
-            raise ValueError('选中的单词已变化，请重新读取词库。')
-        kept = [row for row in rows if key(row) not in wanted]
-        backup = self.backup_library(library)
-        atomic_write(library.path, tsv_bytes(kept))
-        return len(rows)-len(kept), backup
+        with exclusive_file_lock(library.path):
+            if hashlib.sha256(library.path.read_bytes()).hexdigest() != expected_sha256:
+                raise ValueError('词库已变化，请重新选择要删除的单词。')
+            rows = self.read(library)
+            wanted = {key(row) for row in selected}
+            available = {key(row) for row in rows}
+            if not wanted or not wanted <= available:
+                raise ValueError('选中的单词已变化，请重新读取词库。')
+            kept = [row for row in rows if key(row) not in wanted]
+            backup = self.backup_library(library)
+            atomic_write(library.path, tsv_bytes(kept))
+            return len(rows)-len(kept), backup
 
     def inspect(self, path, name='', mode='new', target_id=None):
         if mode not in ('new', 'existing'):
@@ -354,13 +355,14 @@ class LibraryManager:
         if report.mode == 'new':
             return self._create(report.name, report.rows)
         library = self.get(report.target_id)
-        if hashlib.sha256(library.path.read_bytes()).hexdigest() != report.target_sha256:
-            raise ValueError('词库已变化，请重新选择文件，避免覆盖最近的修改。')
-        merged, _, _, _ = merge_rows(self.read(library), report.rows)
-        content = tsv_bytes(merged)
-        if library.path.read_bytes() != content:
-            self.backup_library(library)
-            atomic_write(library.path, content)
+        with exclusive_file_lock(library.path):
+            if hashlib.sha256(library.path.read_bytes()).hexdigest() != report.target_sha256:
+                raise ValueError('词库已变化，请重新选择文件，避免覆盖最近的修改。')
+            merged, _, _, _ = merge_rows(self.read(library), report.rows)
+            content = tsv_bytes(merged)
+            if library.path.read_bytes() != content:
+                self.backup_library(library)
+                atomic_write(library.path, content)
         return library
 
     def backup_library(self, library):
@@ -383,12 +385,13 @@ class LibraryManager:
         clean_rows([(1, row)], report)
         if not report.ok:
             raise ValueError(report.text())
-        rows = self.read(lib)
-        merged, added, updated, _ = merge_rows(rows, report.rows)
-        if not added and not updated:
-            return 0, None
-        backup = self.backup_library(lib)
-        atomic_write(lib.path, tsv_bytes(merged))
+        with exclusive_file_lock(lib.path):
+            rows = self.read(lib)
+            merged, added, updated, _ = merge_rows(rows, report.rows)
+            if not added and not updated:
+                return 0, None
+            backup = self.backup_library(lib)
+            atomic_write(lib.path, tsv_bytes(merged))
         return added + updated, backup
 
     def reset_default(self, ident=None):
@@ -399,9 +402,10 @@ class LibraryManager:
         source=original if original.exists() else self.builtins[ident][1]
         report=inspect_file(source,library.name,allow_empty=True)
         if report.errors:raise ValueError('备份不可用，未修改当前词库。')
-        if not original.exists():atomic_write(original,tsv_bytes(report.rows))
-        backup=self.backup_library(library)
-        atomic_write(library.path,tsv_bytes(report.rows))
+        with exclusive_file_lock(library.path):
+            if not original.exists():atomic_write(original,tsv_bytes(report.rows))
+            backup=self.backup_library(library)
+            atomic_write(library.path,tsv_bytes(report.rows))
         return backup
 
     def synchronize(self, store):

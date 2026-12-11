@@ -37,5 +37,19 @@ class MaintenanceService:
         log.info('清理过期备份 %s 份', total)
         return total
 
+    def run_periodic(self):
+        """定时维护：清理过期事件与备份，重建按日汇总。
+
+        所有子任务都按配置决定是否真正删除数据；默认保留期下不改动历史。
+        返回各项处理数量，便于日志与诊断。
+        """
+        result = {
+            'events': self.compact_events(),
+            'backups': self.prune_backups(),
+            'daily_days': self.rebuild_daily_stats(),
+        }
+        log.debug('周期维护完成：%s', result)
+        return result
+
     def diagnostic(self, exc=None):
         return diagnostic_summary(exc)

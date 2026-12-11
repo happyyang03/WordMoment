@@ -18,6 +18,7 @@ LOG_RETENTION = 3
 BACKUP_RETENTION = 20
 EVENT_RETENTION_DAYS = 0  # 0 表示不自动清理，避免改变历史统计口径。
 CARD_TICK_MS = 500
+MAINTENANCE_INTERVAL = 3600
 
 
 def resolve_data_dir(platform, home, environ=None):
