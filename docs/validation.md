@@ -25,6 +25,8 @@ python -m unittest discover -s tests -v
 | test_upgrades.py | 固定数据位置、设置及记录延续、重复启动与高版本数据保护 |
 | test_history_transfer.py | 浏览记录往返、重复导入、同秒多次展示、事务回滚、清除及孤立历史词条 |
 | test_release_windows.py | 旧发布产物清理、当前版本保留及无关文件保护 |
+| test_tray.py | 关闭收起、托盘失败回退、窗口恢复及退出资源清理 |
+| test_icon_assets.py | 小图标的多尺寸资源、PNG 帧结构及位深 |
 
 ## 窗口检查
 
@@ -42,6 +44,7 @@ python tests/gui_stress.py
 python tests/gui_card_geometry.py
 python tests/gui_masking.py
 python tests/gui_upgrade.py
+python tests/gui_tray.py
 ```
 
 | 脚本 | 检查内容 |
@@ -57,6 +60,7 @@ python tests/gui_upgrade.py
 | gui_card_geometry.py | 模拟多屏负坐标、拖动缩放、最小尺寸、复位、保存与重启 |
 | gui_masking.py | 英文及释义独立遮盖、点击显示、下一词重新遮盖、尺寸适配与设置保存 |
 | gui_upgrade.py | 设置、换词间隔、个人词库、标记与展示记录经过两次界面启动保持 |
+| gui_tray.py | Windows 原生托盘、关闭收起、恢复、卡片持续运行、Explorer 恢复和退出清理；需正常桌面权限 |
 
 ## 持续集成
 

@@ -128,7 +128,7 @@ class DeleteDialog(Dialog):
         super().__init__(app,'确认删除',width=520,height=360)
         label(self.body,f'删除选中的 {len(rows)} 个词条？',18,'bold').pack(anchor='w')
         label(self.body,f'仅从“{library.name}”删除，不影响其他词库。',10,muted=True,wraplength=scale(self,460)).pack(anchor='w',pady=(12,8))
-        warning='默认词库会先备份，学习记录保留。' if library.is_default else '此操作不可撤销，自定义词库不会自动备份。'
+        warning='此操作不可撤销，个人词库不会自动备份；学习记录保留。'
         label(self.body,warning,10,muted=True,wraplength=scale(self,460)).pack(anchor='w',pady=(0,12))
         label(self.body,'、'.join(row[0] for row in rows[:8])+(' …' if len(rows)>8 else ''),9,muted=True,wraplength=scale(self,460)).pack(anchor='w')
         self.cancel_button=Button(self.footer,text='取消',command=self.close,variant='ghost')

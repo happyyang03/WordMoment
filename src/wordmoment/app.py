@@ -94,7 +94,7 @@ class App(CardActions, WordListActions, LibraryActions, SettingsActions, History
         scale = max(1, float(root.tk.call('tk', 'scaling')) / (96/72))
         root.geometry(f'{min(int(1120*scale),root.winfo_screenwidth()-60)}x{min(int(780*scale),root.winfo_screenheight()-100)}')
         root.minsize(min(int(980*scale),root.winfo_screenwidth()-60), min(int(640*scale),root.winfo_screenheight()-100))
-        root.protocol('WM_DELETE_WINDOW', self.quit)
+        root.protocol('WM_DELETE_WINDOW', self.close_window)
         defaults = default_card_config(root)
         self.config = {key: int(store.get(key, value)) for key, value in defaults.items()}
         root.ui_font_size=max(8,min(14,self.config['ui_font_size']))
@@ -110,6 +110,15 @@ class App(CardActions, WordListActions, LibraryActions, SettingsActions, History
         if library_warnings:
             self.notify('部分词库未加载：' + '；'.join(library_warnings)[:180])
         self.timer_id = root.after(config.CARD_TICK_MS, self.tick)
+        self.tray = None
+        self._quitting = False
+        if sys.platform == 'win32':
+            try:
+                from .tray import WindowsTray
+                self.tray = WindowsTray(root, ROOT / 'assets/icon-tray.ico', self.restore_window, self.quit)
+            except OSError:
+                logging.getLogger(__name__).exception('托盘初始化失败，将保留任务栏入口')
+        root.bind('<Destroy>', self._destroy_tray, add='+')
 
     def _run_maintenance(self, label):
         try:
@@ -139,7 +148,29 @@ class App(CardActions, WordListActions, LibraryActions, SettingsActions, History
         self.feedback.show(text)
 
 
+    def close_window(self):
+        if sys.platform != 'win32':
+            self.quit()
+        elif self.tray is not None and not self.tray.closed:
+            self.root.withdraw()
+        else:
+            self.root.iconify()
+
+    def restore_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def _destroy_tray(self, event):
+        if event.widget is self.root and self.tray is not None:
+            self.tray.close()
+
     def quit(self):
+        if self._quitting:
+            return
+        self._quitting = True
+        if self.tray is not None:
+            self.tray.close()
         self.root.after_cancel(self.timer_id)
         self.store.db.close()
         self.root.destroy()

@@ -52,6 +52,7 @@ def build_ui(app, data_path):
     themed(label(foot,'让单词融入日常。',8,muted=True),background='rail').pack(anchor='w',pady=6)
     app.version_label=themed(label(foot,f'版本 {__version__}',8,muted=True),background='rail')
     app.version_label.pack(anchor='w')
+    themed(Button(foot,text='退出词刻',command=app.quit,variant='ghost',compact=True),background='rail').pack(anchor='w',pady=(8,0))
     tk.Frame(shell,bg=COLORS['border'],width=1).pack(side='left',fill='y')
     main=tk.Frame(shell,bg=COLORS['background'])
     main.pack(side='left',fill='both',expand=True)

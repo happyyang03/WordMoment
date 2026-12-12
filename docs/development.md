@@ -87,6 +87,8 @@ EXE 内含 Python、Tcl/Tk、图标和默认词库，无需另装 Python。双�
 
 ## 主题与列表反馈
 
+界面品牌图使用 `assets/icon.png`，窗口与 EXE 使用原始的 `assets/icon.ico`。托盘单独使用保留原图浅色风格的 `assets/icon-tray.ico`，素材为 `assets/icon-tray.png`；修改素材后在 Windows PowerShell 中运行 `./tools/build_tray_icon.ps1`，重新导出包含多个尺寸的 ICO，再运行发布脚本。
+
 用户操作见[主题说明](themes.md)。`ui.py` 的 `THEMES`、`COLORS` 和 `set_theme()` 管理配色，`repaint_theme()` 更新现有控件；主题保存在本地设置中。
 
 `selection.py` 管理列表选择与键盘操作。列表内容未变化时跳过重建；浮卡换词不刷新列表。筛选后只保留当前可见的选中词条。
@@ -120,6 +122,7 @@ EXE 内含 Python、Tcl/Tk、图标和默认词库，无需另装 Python。双�
 | migrations.py | SQLite 表结构迁移与版本记录 |
 | repositories.py | 索引、展示记录、标记与设置的 SQLite 访问 |
 | history.py | 浏览记录文件校验、合并去重、导出与清除 |
+| tray.py | Windows 托盘图标、窗口恢复、退出菜单及 Explorer 重启后的图标恢复 |
 | concurrency.py | 单实例锁与可重入词库文件锁 |
 | maintenance.py | 事件保留期与按日汇总 |
 | services.py | 维护任务入口 |

@@ -33,6 +33,7 @@ def run():
         store.close()
         package_root = folder/'old'/'src'/'wordmoment'
         shutil.copytree(Path(__file__).resolve().parents[1]/'src/wordmoment/data/v2', package_root/'data/v2')
+        shutil.copytree(Path(__file__).resolve().parents[1]/'src/wordmoment/assets', package_root/'assets')
         for _ in range(2):
             store = Store(path)
             root = tk.Tk()

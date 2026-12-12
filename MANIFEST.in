@@ -8,5 +8,6 @@ recursive-include docs *.md *.png *.svg
 recursive-include docs/archive *
 recursive-include tests *.py
 recursive-include tools *.py
+recursive-include tools *.ps1
 recursive-include src/wordmoment/data *
 include 词库/README.md
