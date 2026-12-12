@@ -22,8 +22,6 @@ WordMoment/
 
 ## 数据模型
 
-完整数据备份、恢复与后台任务的待实现流程见[数据管理设计方案](data-management.md)。
-
 `vocabulary.py` 负责 CSV / TSV 文件的读取与导入检查。词条字段为 `english`、`meaning`，词库元数据的 `schema_version` 为 2。
 
 `meanings.py` 负责词性分组与释义规范化。多行字段使用 CSV / TSV 引号规则保存。
