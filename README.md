@@ -1,12 +1,47 @@
+<div align="center">
+
+<img src="src/wordmoment/assets/icon.png" alt="词刻应用图标" width="96" />
+
 # 词刻 WordMoment
 
-把单词放在桌面上，在工作、学习的间隙看一眼，慢慢积累词汇。
+**轻轻看一眼，让单词融入日常。**
+
+把单词放在桌面上，在工作、学习的间隙慢慢积累词汇。
+
+<img src="docs/images/badges.svg" alt="Windows x64 · 离线使用 · 免安装 · MIT 开源" width="508" />
+
+<br />
+
+[📦 下载发布版](https://github.com/happyyang03/WordMoment/releases) · [📖 使用指南](docs/guide.md) · [📝 更新日志](CHANGELOG.md) · [💬 反馈问题](https://github.com/happyyang03/WordMoment/issues)
+
+</div>
 
 词刻是一款离线桌面单词卡片工具。你可以选择内置词库或添加自己的单词，让卡片定时换词，也可以遮盖英文或释义，先回想再查看答案。学习记录保存在本机，无需注册账号。
 
-[下载发布版](https://github.com/happyyang03/WordMoment/releases) · [使用指南](docs/guide.md) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/happyyang03/WordMoment/issues)
+## 👀 界面预览
 
-## 下载与启动
+选择词库、打开卡片，从一个单词开始。
+
+<p align="center">
+  <a href="docs/images/home.jpg"><img src="docs/images/home.jpg" alt="词刻 1.0.0 学习首页：词库选择、桌面卡片开关和展示统计" width="960" /></a>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><strong>查词与整理</strong><br />搜索词条、查看释义与来源，整理标熟和重点标记。</td>
+    <td width="50%" align="center"><strong>调成喜欢的样子</strong><br />切换主题、设置遮盖，让卡片适合自己的学习习惯。</td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/word-list.jpg"><img src="docs/images/word-list.jpg" alt="单词列表与词条详情" width="100%" /></a></td>
+    <td><a href="docs/images/settings.jpg"><img src="docs/images/settings.jpg" alt="深海蓝主题与卡片遮盖设置" width="100%" /></a></td>
+  </tr>
+</table>
+
+<sub>以上为 Windows 上的 1.0.0 实际界面，使用临时演示数据；点击图片可查看大图。</sub>
+
+---
+
+## 📦 下载与启动
 
 Windows 便携版适用于 **64 位 Windows（x64）**，无需安装 Python。
 
@@ -19,7 +54,7 @@ Windows 便携版适用于 **64 位 Windows（x64）**，无需安装 Python。
 
 当前便携版未签名，Windows 可能显示安全提示；运行前请核对下载来源。
 
-## 你可以用它做什么
+## ✨ 你可以用它做什么
 
 | 功能 | 使用方式 |
 | --- | --- |
@@ -31,7 +66,7 @@ Windows 便携版适用于 **64 位 Windows（x64）**，无需安装 Python。
 | 个人词库 | 手动添加单词，批量导入 CSV / TSV，导出词库 |
 | 浏览数据管理 | 导出、合并导入或清除单词展示记录 |
 
-## 内置词库
+## 📚 内置词库
 
 | 词库 | 词条数 |
 | --- | ---: |
@@ -42,7 +77,7 @@ Windows 便携版适用于 **64 位 Windows（x64）**，无需安装 Python。
 
 内置词库可学习、浏览和导出，内容只读。需要添加或修改单词时，请创建个人词库。
 
-## 常用操作
+## 🧭 常用操作
 
 ### 调整桌面卡片
 
@@ -72,7 +107,7 @@ patient,adj. 耐心的；n. 病人
 
 这些操作保留词库、标熟、重点标记和设置。浏览数据导出只包含展示记录；词库导出只包含英文和释义，两者都不是全部数据的完整备份。
 
-## 更新、备份与换电脑
+## 💾 更新、备份与换电脑
 
 ### 更新软件
 
@@ -102,7 +137,10 @@ Windows 默认数据目录为：
 
 程序文件与用户数据分开保存。单独移动 EXE 不会带走学习记录；单独删除程序文件也不会清除用户数据。更多说明见[保存与迁移](docs/guide.md#保存与迁移)。
 
-## 常见问题
+## 💬 常见问题
+
+<details>
+<summary>展开查看：隐藏卡片、单词不再出现、单独使用 EXE、启动问题</summary>
 
 **不想继续展示单词怎么办？**
 
@@ -120,7 +158,9 @@ Windows 默认数据目录为：
 
 请先确认已解压发布包、使用的是 x64 Windows，并检查词刻是否已在运行。仍有问题时，可在[Issues](https://github.com/happyyang03/WordMoment/issues)提供软件版本、系统版本、复现步骤和错误提示。分享截图或日志前请移除个人信息，不要上传完整学习数据库。
 
-## 源码运行与参与贡献
+</details>
+
+## 🛠️ 源码运行与参与贡献
 
 源码运行需要 Python 3.10 或更新版本，并包含 Tcl/Tk。在项目目录执行：
 
@@ -130,6 +170,6 @@ python app.py
 
 欢迎反馈问题、提出建议或贡献代码。开发、测试和发布方法见[开发文档](docs/README.md)与[贡献指南](CONTRIBUTING.md)。
 
-## 开源许可
+## 📄 开源许可
 
 代码使用 [MIT 许可](LICENSE)。内置词库来自 [ECDICT](https://github.com/skywind3000/ECDICT)，保留其 [MIT 许可](src/wordmoment/data/v2/LICENSE)。Windows 发布包附带运行环境的相关许可证，分发时请一并保留。
