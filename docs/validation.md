@@ -24,6 +24,7 @@ python -m unittest discover -s tests -v
 | test_geometry.py | 左、上、右副屏坐标、超大卡片及移除屏幕后的位置约束 |
 | test_history_cache.py | 统计增量更新、外部写入失效、跨日、清理、失败写入及新旧事件结构 |
 | test_upgrades.py | 固定数据位置、词库位置迁移、设置及记录延续、迁移冲突、重复启动与高版本数据保护 |
+| test_history_transfer.py | 浏览记录往返、重复导入、同秒多次展示、事务回滚、清除及孤立历史词条 |
 
 ## 窗口检查
 

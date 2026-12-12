@@ -58,6 +58,31 @@ python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
 
 构建环境需安装 setuptools 和 wheel。
 
+### Windows 可执行程序
+
+在 Windows x64、Python 3.10+ 环境中安装打包工具后构建：
+
+```sh
+python -m pip install PyInstaller==6.22.3
+python tools/release_windows.py
+```
+
+脚本先检查版本、更新日志和运行环境许可证，再运行全部单元测试；通过后构建 `dist/WordMoment.exe`，生成 `dist/WordMoment-<版本>-windows-x64.zip` 及同名 `.sha256` 校验文件。命令可从任意目录运行，输出位置始终为本项目的 `dist/`。构建需要 64 位 Python，不会自动下载依赖。
+
+发布包包含程序、用户指南、主题说明、更新日志、程序及 ECDICT/Python/Tcl/Tk 许可证，以及包内文件的 SHA-256 校验清单。脚本优先从当前 Python 环境查找运行环境许可证；无法找到时，准备与运行环境对应的 `PYTHON-LICENSE.txt`、`TCL-LICENSE.txt`、`TK-LICENSE.txt`，通过 `--runtime-licenses <目录>` 指定。
+
+EXE 内含 Python、Tcl/Tk、图标和默认词库，无需另装 Python。双击即可启动，启动时会解压运行资源到系统临时目录。设置和学习数据继续保存在用户数据目录。该构建为未签名的便携程序；脚本不自动发布或上传文件，也不代替 Windows 实机启动和旧数据升级检查。
+
+### 版本与发布流程
+
+版本号唯一来源是 `src/wordmoment/__init__.py` 中的 `__version__`。Python 包元数据、主窗口侧栏、Windows EXE 文件属性及发布包名均使用它。
+
+1. 修改 `__version__`，在 `CHANGELOG.md` 顶部添加对应版本的日期和改动说明。
+2. 运行发布脚本，使用临时数据目录检查新 EXE 启动，并用旧版数据的副本检查升级。
+3. 在 GitHub 创建对应版本的 Release，上传 ZIP 及 `.sha256`，附上更新内容和操作方法，保留旧发布包。
+
+用户更新时先关闭程序，再解压新版替换程序文件。保留 `%LOCALAPPDATA%\WordMoment`，自定义数据路径继续沿用原配置。数据库结构变化时，通过迁移保留旧数据，并在更新日志中写明兼容限制。
+
 ## 主题与列表反馈
 
 用户操作见[主题说明](themes.md)。`ui.py` 的 `THEMES`、`COLORS` 和 `set_theme()` 管理配色，`repaint_theme()` 更新现有控件；主题保存在本地设置中。

@@ -4,6 +4,7 @@ from tkinter import ttk
 from .ui import Button, Card, Input, ScrollPage, COLORS, label, scale, install_theme, Logo, themed, Switch, app_font, FeedbackBar
 from .selection import WordSelection
 from .library_views import build_selector, build_library_page
+from . import __version__
 
 
 def section(parent, title, description):
@@ -49,6 +50,8 @@ def build_ui(app, data_path):
     foot.pack(side='bottom',fill='x',padx=scale(root,20),pady=scale(root,22))
     themed(label(foot,'轻轻看一眼',9,weight='bold'),background='rail').pack(anchor='w')
     themed(label(foot,'让单词融入日常。',8,muted=True),background='rail').pack(anchor='w',pady=6)
+    app.version_label=themed(label(foot,f'版本 {__version__}',8,muted=True),background='rail')
+    app.version_label.pack(anchor='w')
     tk.Frame(shell,bg=COLORS['border'],width=1).pack(side='left',fill='y')
     main=tk.Frame(shell,bg=COLORS['background'])
     main.pack(side='left',fill='both',expand=True)
@@ -143,6 +146,12 @@ def build_ui(app, data_path):
     Button(note.body,text='添加与导入  →',variant='ghost',compact=True,
            command=lambda:app.tabs.select(app.pages['词库导入'])).pack(anchor='w',pady=(scale(root,6),0))
     label(dashboard,'展示开关会记住上次选择；关闭卡片后，可随时在这里重新打开。',8,muted=True,wraplength=scale(root,700)).pack(anchor='w')
+
+    history=card(dashboard,'浏览数据','导出或合并导入单词展示记录；清除记录会重置展示统计，保留词库、标记和设置。',fill='x',pady=(scale(root,18),0))
+    history_tools=tk.Frame(history,bg='white')
+    history_tools.pack(fill='x')
+    for text,command in [('导出浏览数据',app.export_history),('导入浏览数据',app.import_history),('清除浏览记录',app.clear_history)]:
+        Button(history_tools,text=text,command=command,compact=True).pack(side='left',padx=(0,8))
 
     settings=app.pages['卡片设置'].body
     section(settings,'卡片设置','把出现的时间和卡片的样子，调成你喜欢的节奏。')

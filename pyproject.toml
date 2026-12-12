@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wordmoment"
-version = "0.3.0"
+dynamic = ["version"]
 description = "词刻：随时开关的桌面单词卡片"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,9 @@ wordmoment = "wordmoment.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "wordmoment.__version__"}
 
 [tool.setuptools.package-data]
 wordmoment = ["data/v2/*", "assets/*"]

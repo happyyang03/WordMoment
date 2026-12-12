@@ -23,6 +23,7 @@ from .controllers.cards import CardActions
 from .controllers.word_list import WordListActions
 from .controllers.libraries import LibraryActions
 from .controllers.settings import SettingsActions
+from .controllers.history import HistoryActions
 from .upgrades import migrate_library_location
 
 APP_NAME, APP_ID = config.APP_NAME, config.APP_ID
@@ -67,7 +68,7 @@ class Store(_ProgressRepository):
         super().__init__(path, rng=random)
 
 
-class App(CardActions, WordListActions, LibraryActions, SettingsActions):
+class App(CardActions, WordListActions, LibraryActions, SettingsActions, HistoryActions):
     def __init__(self, root, store, libraries=None):
         self.root, self.store = root, store
         migration_warnings = []
