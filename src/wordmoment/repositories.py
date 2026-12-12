@@ -19,10 +19,8 @@ class ProgressRepository:
         try:
             self.db.create_function('casefold', 1, _casefold, deterministic=True)
             self.rng = rng or random
-            self.previous_schema = migrations.migrate(self.db)
+            migrations.migrate(self.db)
             maintenance.ensure_daily_rollup(self.db)
-            self.event_columns = {
-                row[1] for row in self.db.execute('PRAGMA table_info(events)')}
         except BaseException:
             self.db.close()
             raise
@@ -132,21 +130,13 @@ class ProgressRepository:
             return None
         stamp = self._history_stamp()
         cached = getattr(self, '_shown_cache', None)
-        where = "e.kind='display'" if 'kind' in self.event_columns else '1'
         if cached is not None and cached[0] == stamp:
             shown = cached[1]
-        elif 'english' in self.event_columns:
-            shown = dict(self.db.execute(
-                f'SELECT COALESCE(e.english,casefold(w.english)),COUNT(*) '
-                f'FROM events e LEFT JOIN words w ON w.id=e.word_id '
-                f'WHERE {where} GROUP BY 1'))
         else:
             shown = dict(self.db.execute(
-                f'SELECT e.word_id,COUNT(*) FROM events e WHERE {where} '
-                'GROUP BY e.word_id'))
+                'SELECT word_id,COUNT(*) FROM events GROUP BY word_id'))
         self._shown_cache = (stamp, shown)
-        counts = ([shown.get(w[1].casefold(), shown.get(w[0], 0)) for w in words]
-                  if 'english' in self.event_columns else [shown.get(w[0], 0) for w in words])
+        counts = [shown.get(w[0], 0) for w in words]
         return self.rng.choices(
             words, weights=domain.priority_weights(words, counts), k=1)[0]
 
@@ -155,17 +145,7 @@ class ProgressRepository:
         fields = ['word_id', 'day', 'at']
         values = [word_id, time.strftime('%Y-%m-%d'),
                   time.strftime('%Y-%m-%d %H:%M:%S')]
-        if 'english' in self.event_columns:
-            row = self.db.execute('SELECT english FROM words WHERE id=?',
-                                  (word_id,)).fetchone()
-            if row is None:
-                return
-            fields.append('english')
-            values.append(row[0].strip().casefold())
-        if 'kind' in self.event_columns:
-            fields.append('kind')
-            values.append('display')
-        identity = values[fields.index('english')] if 'english' in fields else word_id
+        identity = word_id
         with self.db:
             self.db.execute(
                 'INSERT INTO events(' + ','.join(fields) + ') VALUES('
@@ -192,15 +172,10 @@ class ProgressRepository:
         cached = getattr(self, '_stats_cache', None)
         if cached is not None and cached[:2] == (stamp, day):
             return cached[2]
-        where = "kind='display'" if 'kind' in self.event_columns else '1'
-        identity = (
-            "COALESCE(english,(SELECT casefold(w.english) FROM words w "
-            "WHERE w.id=events.word_id),'legacy:' || word_id)"
-            if 'english' in self.event_columns else 'word_id')
         all_ids, today_ids = set(), set()
         today = total = 0
         for ident, is_today, count in self.db.execute(
-                f'SELECT {identity},day=?,COUNT(*) FROM events WHERE {where} GROUP BY 1,2',
+                'SELECT word_id,day=?,COUNT(*) FROM events GROUP BY 1,2',
                 (day,)):
             total += count
             if ident is not None:

@@ -14,17 +14,17 @@ python -m unittest discover -s tests -v
 | --- | --- |
 | test_backend.py | 配置解析、选词规则、数据库迁移、锁与维护任务 |
 | test_branding.py | 应用名称、数据目录和环境变量 |
-| test_rollback_compatibility.py | 历史记录与数据库结构兼容 |
 | test_rotation.py | 重点及展示次数对选词权重的影响 |
 | test_stability.py | 多进程竞争、强制终止恢复、启动故障与资源清理 |
 | test_themes.py | 颜色格式、对比度计算和主题加载 |
 | test_v2.py | 词库格式、释义整理、导入确认、文件变化校验、个人词库删除及默认词库只读 |
-| test_library_export.py | 导出回读、失败写入、覆盖拦截、只读保护及个人副本兼容 |
+| test_library_export.py | 导出回读、失败写入、覆盖拦截、只读保护及保留词库标识检查 |
 | test_all_libraries.py | 跨词库来源、词条归属、标记及历史词条排除 |
 | test_geometry.py | 左、上、右副屏坐标、超大卡片及移除屏幕后的位置约束 |
-| test_history_cache.py | 统计增量更新、外部写入失效、跨日、清理、失败写入及新旧事件结构 |
-| test_upgrades.py | 固定数据位置、词库位置迁移、设置及记录延续、迁移冲突、重复启动与高版本数据保护 |
+| test_history_cache.py | 统计增量更新、外部写入失效、跨日、清理及失败写入 |
+| test_upgrades.py | 固定数据位置、设置及记录延续、重复启动与高版本数据保护 |
 | test_history_transfer.py | 浏览记录往返、重复导入、同秒多次展示、事务回滚、清除及孤立历史词条 |
+| test_release_windows.py | 旧发布产物清理、当前版本保留及无关文件保护 |
 
 ## 窗口检查
 

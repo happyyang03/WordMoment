@@ -95,7 +95,7 @@ class LibraryActions:
 
     def delete_confirmed(self, library, rows, fingerprint):
         try:
-            count,_=self.libraries.delete_words(library.id,rows,fingerprint)
+            count=self.libraries.delete_words(library.id,rows,fingerprint)
             self.store.sync_library(library.id,self.libraries.read(library))
             if library.id==self.active_library:
                 self.hide()
@@ -155,7 +155,7 @@ class LibraryActions:
             if lib is None:
                 raise ValueError('请先选择添加到哪个词库。')
             values = [entry.get() for entry in self.entries]
-            count, backup = self.libraries.add_word(lib.id, values)
+            count = self.libraries.add_word(lib.id, values)
             self.store.sync_library(lib.id, self.libraries.read(lib))
             if self.add_priority.get():
                 for word in self.store.words(lib.id):
@@ -166,8 +166,6 @@ class LibraryActions:
                 self.last_id,self.next_at = None,0
             self.refresh()
             message = f'已保存到“{name}”。' if count else '内容一致，无需修改。'
-            if backup:
-                message += ' 修改前的版本已自动备份。'
             self.notify(message)
         except (OSError, ValueError, sqlite3.Error) as exc:
             messagebox.showerror('添加失败', str(exc))

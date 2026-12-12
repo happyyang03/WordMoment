@@ -283,14 +283,8 @@ class LibraryManager:
                 if not isinstance(ident, str) or not ident:
                     raise ValueError('词库标识不能为空。')
                 name = directory.name
-                # 保留已有可编辑词库文件，作为个人副本显示，不覆盖用户内容。
-                if ident in self.builtins and directory.name == self.builtins[ident][0]:
-                    ident = 'legacy_personal_' + ident
-                    name += '（个人副本）'
                 if not isinstance(ident, str) or not ident or ident in ids:
                     raise ValueError('词库标识为空或重复。')
-                if ident in self.builtins and directory.name != self.builtins[ident][0]:
-                    raise ValueError('系统词库的标识和目录不匹配。')
                 ids.add(ident)
                 result.append(Library(ident, name, directory, False))
             except (OSError, ValueError, KeyError) as exc:
@@ -355,9 +349,8 @@ class LibraryManager:
             if not wanted or not wanted <= available:
                 raise ValueError('选中的单词已变化，请重新读取词库。')
             kept = [row for row in rows if key(row) not in wanted]
-            backup = self.backup_library(library)
             atomic_write(library.path, tsv_bytes(kept))
-            return len(rows)-len(kept), backup
+            return len(rows)-len(kept)
 
     def inspect(self, path, name='', mode='new', target_id=None):
         if mode not in ('new', 'existing'):
@@ -400,13 +393,8 @@ class LibraryManager:
             merged, _, _, _ = merge_rows(self.read(library), report.rows)
             content = tsv_bytes(merged)
             if library.path.read_bytes() != content:
-                self.backup_library(library)
                 atomic_write(library.path, content)
         return library
-
-    def backup_library(self, library):
-        self.editable(library.id)
-        return None
 
     def add_word(self, ident, row):
         lib = self.editable(ident)
@@ -418,13 +406,9 @@ class LibraryManager:
             rows = self.read(lib)
             merged, added, updated, _ = merge_rows(rows, report.rows)
             if not added and not updated:
-                return 0, None
-            backup = self.backup_library(lib)
+                return 0
             atomic_write(lib.path, tsv_bytes(merged))
-        return added + updated, backup
-
-    def reset_default(self, ident=None):
-        raise ValueError('默认词库只读，无需恢复。')
+        return added + updated
 
     def synchronize(self, store):
         libraries = self.libraries()

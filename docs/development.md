@@ -15,7 +15,7 @@ WordMoment/
 │  ├─ card_views.py        桌面卡片布局
 │  └─ data/、assets/       默认数据及图标
 ├─ tests/                   单元测试与窗口检查
-├─ tools/                   数据转换工具
+├─ tools/                   数据转换与发布工具
 ├─ 词库/                    词库文件结构说明
 └─ docs/                    使用指南、开发和测试说明
 ```
@@ -56,7 +56,7 @@ WordMoment/
 python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
 ```
 
-构建环境需安装 setuptools 和 wheel。
+构建环境需安装 setuptools 77 或更新版本及 wheel。
 
 ### Windows 可执行程序
 
@@ -68,6 +68,8 @@ python tools/release_windows.py
 ```
 
 脚本先检查版本、更新日志和运行环境许可证，再运行全部单元测试；通过后构建 `dist/WordMoment.exe`，生成 `dist/WordMoment-<版本>-windows-x64.zip` 及同名 `.sha256` 校验文件。命令可从任意目录运行，输出位置始终为本项目的 `dist/`。构建需要 64 位 Python，不会自动下载依赖。
+
+发布包与校验文件生成成功后，脚本会清理 `dist/` 中其他版本的词刻 ZIP、校验文件、wheel 以及旧式汇总校验清单，保留当前版本和其他文件。需要归档的旧发布包请提前移到项目以外的位置，或保存在 GitHub Releases。
 
 发布包包含程序、用户指南、主题说明、更新日志、程序及 ECDICT/Python/Tcl/Tk 许可证，以及包内文件的 SHA-256 校验清单。脚本优先从当前 Python 环境查找运行环境许可证；无法找到时，准备与运行环境对应的 `PYTHON-LICENSE.txt`、`TCL-LICENSE.txt`、`TK-LICENSE.txt`，通过 `--runtime-licenses <目录>` 指定。
 
@@ -104,6 +106,7 @@ EXE 内含 Python、Tcl/Tk、图标和默认词库，无需另装 Python。双�
 | controllers/libraries.py | 词库切换、新建、导入、删除及导出交互 |
 | controllers/word_list.py | 列表过滤、分页、来源、选择及标记操作 |
 | controllers/settings.py | 主题、参数保存、动态效果与默认设置 |
+| controllers/history.py | 浏览记录导出、导入与清除的交互和确认 |
 | views.py / library_views.py | 主窗口与词库页面布局 |
 | card_views.py | 浮卡布局、缩放边缘与遮盖控件 |
 | ui.py | 控件、字体、主题配置与重绘 |
@@ -116,17 +119,18 @@ EXE 内含 Python、Tcl/Tk、图标和默认词库，无需另装 Python。双�
 | domain.py | 选词候选过滤与权重计算 |
 | migrations.py | SQLite 表结构迁移与版本记录 |
 | repositories.py | 索引、展示记录、标记与设置的 SQLite 访问 |
+| history.py | 浏览记录文件校验、合并去重、导出与清除 |
 | concurrency.py | 单实例锁与可重入词库文件锁 |
-| maintenance.py | 备份轮换、事件保留期与按日汇总 |
+| maintenance.py | 事件保留期与按日汇总 |
 | services.py | 维护任务入口 |
 | logging_setup.py | 轮转日志与诊断信息（异常文本可含文件路径） |
 
-`wordmoment.app` 导出 `Store`、`parse_words`、`data_dir` 和 `library_dir`。`Store` 继承 `ProgressRepository`。
+`wordmoment.app` 提供 `Store`、`parse_words`、`data_dir` 和 `library_dir`。`Store` 继承 `ProgressRepository`。
 
 四个操作控制器由 `App` 组合使用，共享同一个应用状态；它们不单独创建数据库或 Tk 根窗口。`default_card_config()` 的实现集中于 `config.py`，`app.py` 保留调用入口。
 
-默认配置集中于 `config.py`：备份保留 20 份、事件保留期为 0（保留全部记录）、日志保留 3 份轮转文件、维护间隔 3600 秒、卡片检查间隔 500 毫秒。
+默认配置集中于 `config.py`：事件保留期为 0（保留全部记录）、日志保留 3 份轮转文件、维护间隔 3600 秒、卡片检查间隔 500 毫秒。
 
 启动时初始化日志并申请单实例锁，创建数据库与窗口；退出时释放相关资源。单实例通过 `.instance.lock` 持有操作系统排他锁，`.running` 中的 PID 和心跳用于诊断。锁文件在运行中需保留。
 
-软件对词库内容的修改在文件锁内执行；写入使用临时文件、flush、fsync 和原子替换。启动后及周期检查中执行维护任务，按配置轮换备份、处理事件保留期并重建按日汇总。
+软件对词库内容的修改在文件锁内执行；写入使用临时文件、flush、fsync 和原子替换。启动后及周期检查中执行维护任务，按配置处理事件保留期并重建按日汇总。

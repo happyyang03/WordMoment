@@ -1,27 +1,5 @@
-"""备份轮换、事件保留与按日聚合；事件保留期为 0 时不清理事件。"""
+"""事件保留与按日聚合；事件保留期为 0 时不清理事件。"""
 from datetime import datetime, timedelta
-from pathlib import Path
-import re
-
-STAMPED = re.compile(r'^\d{8}-\d{6}-[0-9a-f]{8}\.tsv$')
-
-
-def prune_backups(folder, keep=20):
-    """只保留 original.tsv 与最近 keep 份时间戳备份，返回清理数量。"""
-    folder = Path(folder)
-    if not folder.is_dir():
-        return 0
-    files = [p for p in folder.iterdir()
-             if p.is_file() and STAMPED.match(p.name)]
-    files.sort(key=lambda p: p.name, reverse=True)
-    removed = 0
-    for old in files[max(0, keep):]:
-        try:
-            old.unlink()
-            removed += 1
-        except OSError:
-            pass
-    return removed
 
 
 def compact_events(db, retention_days=0):
@@ -44,16 +22,12 @@ def ensure_daily_rollup(db):
 
 
 def rebuild_daily_rollup(db):
-    """按当前事件表回填按日聚合；identity 兼容新旧事件列。"""
+    """按展示事件回填每日统计。"""
     ensure_daily_rollup(db)
-    columns = {row[1] for row in db.execute('PRAGMA table_info(events)')}
-    identity = ('COALESCE(english, CAST(word_id AS TEXT))'
-                if 'english' in columns else 'CAST(word_id AS TEXT)')
-    where = "kind='display'" if 'kind' in columns else '1'
     with db:
         db.execute('DELETE FROM daily_stats')
         db.execute(
             'INSERT INTO daily_stats(day,displays,unique_words) '
-            f'SELECT day, COUNT(*), COUNT(DISTINCT {identity}) '
-            f'FROM events WHERE {where} GROUP BY day')
+            'SELECT day, COUNT(*), COUNT(DISTINCT word_id) '
+            'FROM events GROUP BY day')
     return db.execute('SELECT COUNT(*) FROM daily_stats').fetchone()[0]

@@ -73,6 +73,29 @@ def release_files(version, licenses):
     return contents
 
 
+def clean_old_releases(dist, version):
+    """Remove only recognized obsolete build outputs after a successful release."""
+    patterns = (
+        r'WordMoment-(\d+\.\d+\.\d+)-windows-x64\.(?:zip|sha256)',
+        r'wordmoment-(\d+\.\d+\.\d+)-py3-none-any\.whl',
+    )
+    removed = []
+    for path in dist.iterdir():
+        if not path.is_file() or path.is_symlink():
+            continue
+        match = next((m for pattern in patterns if (m := re.fullmatch(pattern, path.name))), None)
+        if match and match[1] != version:
+            path.unlink()
+            removed.append(path.name)
+    legacy = dist / 'SHA256SUMS.txt'
+    if legacy.is_file() and not legacy.is_symlink():
+        lines = legacy.read_text(encoding='utf-8').splitlines()
+        if lines and all(re.fullmatch(r'[a-f0-9]{64}  (?:WordMoment\.exe|WordMoment-\d+\.\d+\.\d+-windows-x64\.zip)', line) for line in lines):
+            legacy.unlink()
+            removed.append(legacy.name)
+    return removed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-licenses', help='运行环境许可证目录（无法自动查找时使用）')
@@ -106,6 +129,9 @@ def main():
         Path(temporary).unlink(missing_ok=True)
     checksum = archive.with_suffix('.sha256')
     checksum.write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name + '\n', encoding='utf-8')
+    removed = clean_old_releases(dist, version)
+    if removed:
+        print('已清理旧构建产物：' + ', '.join(removed), flush=True)
     print(f'发布包：{archive}\n校验文件：{checksum}', flush=True)
 
 

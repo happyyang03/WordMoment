@@ -8,12 +8,11 @@ from .vocabulary import atomic_write
 
 
 def records(store):
-    english = 'COALESCE(e.english,w.english)' if 'english' in store.event_columns else 'w.english'
-    where = "WHERE e.kind='display'" if 'kind' in store.event_columns else ''
+    # legacy_id is a format-v1 field for records whose word is no longer indexed.
     return [dict(english=e, meaning=m if e is None else (m or ''), legacy_id=-abs(i) if e is None else None, day=d, at=a)
             for e, m, i, d, a in store.db.execute(
-                f'SELECT {english},w.meaning,e.word_id,e.day,e.at FROM events e '
-                f'LEFT JOIN words w ON w.id=e.word_id {where} ORDER BY e.id')]
+                'SELECT w.english,w.meaning,e.word_id,e.day,e.at FROM events e '
+                'LEFT JOIN words w ON w.id=e.word_id ORDER BY e.id')]
 
 
 def export_history(store, destination):
@@ -80,17 +79,11 @@ def import_history(store, data):
             else:
                 word_id = -abs(row['legacy_id'])
             fields, values = ['word_id', 'day', 'at'], [word_id, row['day'], row['at']]
-            if 'english' in store.event_columns:
-                fields.append('english'); values.append(e.casefold() if e else None)
-            if 'kind' in store.event_columns:
-                fields.append('kind'); values.append('display')
             store.db.execute(f"INSERT INTO events({','.join(fields)}) VALUES({','.join('?' for _ in fields)})", values)
             added += 1
         store.db.execute('DELETE FROM daily_stats')
-        where = "WHERE kind='display'" if 'kind' in store.event_columns else ''
-        identity = 'COALESCE(english,CAST(word_id AS TEXT))' if 'english' in store.event_columns else 'word_id'
         store.db.execute('INSERT INTO daily_stats(day,displays,unique_words) '
-                         f'SELECT day,COUNT(*),COUNT(DISTINCT {identity}) FROM events {where} GROUP BY day')
+                         'SELECT day,COUNT(*),COUNT(DISTINCT word_id) FROM events GROUP BY day')
     return added
 
 

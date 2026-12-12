@@ -24,7 +24,6 @@ from .controllers.word_list import WordListActions
 from .controllers.libraries import LibraryActions
 from .controllers.settings import SettingsActions
 from .controllers.history import HistoryActions
-from .upgrades import migrate_library_location
 
 APP_NAME, APP_ID = config.APP_NAME, config.APP_ID
 ROOT = Path(__file__).resolve().parent
@@ -42,7 +41,6 @@ def enable_dpi_awareness():
 
 
 def data_dir():
-    # 兼容包装：显式传入 app 模块的 sys/Path，保证既有 patch 路径有效。
     return config.resolve_data_dir(sys.platform, lambda: Path.home(), os.environ)
 
 
@@ -62,7 +60,7 @@ def parse_words(text, delimiter=None):
 
 
 class Store(_ProgressRepository):
-    """兼容层：保持 wordmoment.app.Store 的既有导入路径与随机源。"""
+    """应用使用的记录仓储。"""
 
     def __init__(self, path):
         super().__init__(path, rng=random)
@@ -71,14 +69,11 @@ class Store(_ProgressRepository):
 class App(CardActions, WordListActions, LibraryActions, SettingsActions, HistoryActions):
     def __init__(self, root, store, libraries=None):
         self.root, self.store = root, store
-        migration_warnings = []
-        if libraries is None and not os.environ.get(config.LIBRARY_ENV_VAR):
-            migration_warnings = migrate_library_location(ROOT.parents[1]/'词库', library_dir())
         self.libraries = libraries or LibraryManager(library_dir(), ROOT / 'data' / 'v2')
-        self.maintenance = MaintenanceService(store, self.libraries)
+        self.maintenance = MaintenanceService(store)
         self.next_maintenance = time.monotonic() + config.MAINTENANCE_INTERVAL
         self._run_maintenance('启动维护')
-        library_warnings = migration_warnings + self.libraries.synchronize(store)
+        library_warnings = self.libraries.synchronize(store)
         self.available_libraries = self.libraries.libraries()
         if not self.available_libraries:
             raise ValueError('没有可识别的词库。请检查词库目录及 meta.json，原文件不会被改写。')
@@ -100,10 +95,6 @@ class App(CardActions, WordListActions, LibraryActions, SettingsActions, History
         root.geometry(f'{min(int(1120*scale),root.winfo_screenwidth()-60)}x{min(int(780*scale),root.winfo_screenheight()-100)}')
         root.minsize(min(int(980*scale),root.winfo_screenwidth()-60), min(int(640*scale),root.winfo_screenheight()-100))
         root.protocol('WM_DELETE_WINDOW', self.quit)
-        # Preserve saved values and the existing one-time rotation upgrade.
-        if not store.get('rotation_v2', False):
-            store.set('interval', store.get('interval', 120))
-            store.set('rotation_v2', True)
         defaults = default_card_config(root)
         self.config = {key: int(store.get(key, value)) for key, value in defaults.items()}
         root.ui_font_size=max(8,min(14,self.config['ui_font_size']))

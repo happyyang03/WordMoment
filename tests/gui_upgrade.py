@@ -1,4 +1,4 @@
-"""旧版设置在更新后经过完整界面初始化仍然保留。"""
+"""设置和个人词库经过两次界面启动仍然保留。"""
 from pathlib import Path
 import shutil
 import sys
@@ -16,7 +16,7 @@ def run():
         folder = Path(folder)
         seed = folder/'seed.tsv'
         seed.write_bytes(tsv_bytes([('hello', '你好')]))
-        manager = LibraryManager(folder/'old'/'词库', seed)
+        manager = LibraryManager(folder/'stable'/'词库', seed)
         personal = manager.create_empty('我的单词')
         manager.add_word(personal.id, ('world', '世界'))
         path = folder/'words.sqlite3'

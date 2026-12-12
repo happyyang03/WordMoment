@@ -1,4 +1,5 @@
 """后端基础能力回归：配置、领域逻辑、迁移、并发与维护。"""
+from contextlib import closing
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -43,23 +44,22 @@ class DomainTests(unittest.TestCase):
 
 
 class MigrationTests(unittest.TestCase):
-    def test_schema_meta_and_legacy_index(self):
+    def test_schema_initialization_and_reopen(self):
         with tempfile.TemporaryDirectory() as folder:
-            db = sqlite3.connect(Path(folder) / 'state.sqlite3')
-            db.executescript(
-                'CREATE TABLE words(id INTEGER PRIMARY KEY,english TEXT,pos TEXT,'
-                'meaning TEXT,key TEXT);'
-                "INSERT INTO words VALUES(1,'old','n.','旧','old');"
-                'CREATE TABLE events(id INTEGER PRIMARY KEY,word_id INTEGER,'
-                'day TEXT,at TEXT);'
-                "INSERT INTO events VALUES(1,1,'2000-01-01','now');")
-            previous = migrations.migrate(db)
-            self.assertEqual(previous, 0)
-            self.assertNotIn('pos', {r[1] for r in db.execute('PRAGMA table_info(words)')})
-            self.assertEqual(db.execute('SELECT version FROM schema_meta').fetchone()[0],
-                             migrations.CURRENT_SCHEMA)
-            self.assertEqual(db.execute('SELECT word_id FROM events').fetchone()[0], -1)
-            db.close()
+            with closing(sqlite3.connect(Path(folder) / 'state.sqlite3')) as db:
+                self.assertEqual(migrations.migrate(db), 0)
+                db.execute("INSERT INTO words(english,meaning,key) VALUES('word','词','word')")
+                self.assertEqual(migrations.migrate(db), migrations.CURRENT_SCHEMA)
+                self.assertEqual(db.execute('SELECT english FROM words').fetchone()[0], 'word')
+
+    def test_unsupported_word_schema_is_rejected_without_data_loss(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with closing(sqlite3.connect(Path(folder) / 'state.sqlite3')) as db:
+                db.execute('CREATE TABLE words(id INTEGER PRIMARY KEY,english TEXT,pos TEXT,meaning TEXT,key TEXT)')
+                db.execute("INSERT INTO words VALUES(1,'old','n.','旧','old')")
+                with self.assertRaisesRegex(ValueError, '不受支持'):
+                    migrations.migrate(db)
+                self.assertEqual(db.execute('SELECT pos FROM words').fetchone()[0], 'n.')
 
 
 class ConcurrencyTests(unittest.TestCase):
@@ -170,25 +170,14 @@ class MaintenanceTests(unittest.TestCase):
         calls = []
         service = MaintenanceService(object())
         service.compact_events = lambda: calls.append('events') or 1
-        service.prune_backups = lambda: calls.append('backups') or 2
         service.rebuild_daily_stats = lambda: calls.append('daily') or 3
         self.assertEqual(
-            service.run_periodic(), {'events': 1, 'backups': 2, 'daily_days': 3})
-        self.assertEqual(calls, ['events', 'backups', 'daily'])
+            service.run_periodic(), {'events': 1, 'daily_days': 3})
+        self.assertEqual(calls, ['events', 'daily'])
 
-    def test_backup_prune_event_retention_and_rollup(self):
+    def test_event_retention_and_rollup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            backups = root / 'backups'
-            backups.mkdir()
-            (backups / 'original.tsv').write_text('', encoding='utf-8')
-            for index in range(25):
-                (backups / f'20261210-12{index:04d}-abcdef12.tsv').write_text(
-                    '', encoding='utf-8')
-            self.assertEqual(maintenance.prune_backups(backups, 20), 5)
-            self.assertTrue((backups / 'original.tsv').exists())
-            self.assertEqual(len(list(backups.glob('2026*.tsv'))), 20)
-
             db = sqlite3.connect(root / 'events.sqlite3')
             db.execute('CREATE TABLE events(id INTEGER PRIMARY KEY,word_id INTEGER,'
                        'day TEXT,at TEXT)')

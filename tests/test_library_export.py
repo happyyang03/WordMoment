@@ -35,10 +35,18 @@ class ExportTests(unittest.TestCase):
             self.assertEqual([lib.id for lib in self.manager.libraries()], ['default'])
             self.assertEqual(len(self.manager.warnings), 1)
 
-    def test_legacy_backup_entry_cannot_write_to_bundled_directory(self):
-        with self.assertRaises(ValueError):
-            self.manager.backup_library(self.manager.get('default'))
-        self.assertFalse((self.seed.parent / 'backups').exists())
+
+    def test_reserved_library_id_is_rejected_without_rewriting(self):
+        import json
+        directory = self.manager.root / '自定义'
+        directory.mkdir()
+        meta = directory / 'meta.json'
+        meta.write_text(json.dumps({'id': 'default', 'schema_version': 2}), encoding='utf-8')
+        before = meta.read_bytes()
+        (directory / 'words.tsv').write_bytes(tsv_bytes([('saved', '保存')]))
+        self.assertEqual([lib.id for lib in self.manager.libraries()], ['default'])
+        self.assertTrue(self.manager.warnings)
+        self.assertEqual(meta.read_bytes(), before)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -79,18 +87,6 @@ class ExportTests(unittest.TestCase):
         report.target_sha256 = hashlib.sha256(self.seed.read_bytes()).hexdigest()
         with self.assertRaises(ValueError):self.manager.commit(report, confirmed=True)
 
-    def test_legacy_editable_default_kept_as_personal_copy(self):
-        import json
-        old = self.manager.root / '默认词库'
-        old.mkdir()
-        (old / 'meta.json').write_text(json.dumps({'id': 'default', 'schema_version': 2}), encoding='utf-8')
-        data = tsv_bytes([('saved', 'adj. 保存的')])
-        (old / 'words.tsv').write_bytes(data)
-        personal = self.manager.get('legacy_personal_default')
-        self.assertFalse(personal.is_default)
-        self.assertEqual(personal.path.read_bytes(), data)
-        self.manager.add_word(personal.id, ('new', 'adj. 新的'))
-        self.assertEqual(self.manager.read(self.manager.get('default')), [('word', 'n. 词\nv. 措辞')])
 
 
 if __name__ == '__main__':unittest.main()

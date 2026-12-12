@@ -60,19 +60,6 @@ class HistoryCacheTests(unittest.TestCase):
         self.assertEqual(self.store.stats(),(2,2,2,2))
         self.assertFalse(any('GROUP BY' in q.upper() for q in queries))
 
-    def test_newer_event_schema_preserves_identity_and_kind(self):
-        with self.store.db:
-            self.store.db.execute('ALTER TABLE events ADD COLUMN english TEXT')
-            self.store.db.execute("ALTER TABLE events ADD COLUMN kind TEXT DEFAULT 'display'")
-        self.store.close();self.store=ProgressRepository(self.path)
-        self.store.stats();self.store.choose(library_id='book');self.store.record(self.first)
-        self.store.sync_library('book',[('APPLE','n. 新释义')])
-        apple=self.store.words('book')[0][0]
-        self.store.stats();self.store.choose(library_id='book');self.store.record(apple)
-        with self.store.db:
-            self.store.db.execute("INSERT INTO events(word_id,day,english,kind) VALUES(?,?,?,?)",
-                (apple,time.strftime('%Y-%m-%d'),'apple','browse'))
-        self.assertEqual(self.store.stats(),(2,1,2,1))
 
     def test_null_identity_and_failed_write_leave_counts_correct(self):
         with self.store.db:

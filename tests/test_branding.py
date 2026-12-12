@@ -13,7 +13,7 @@ class BrandingTests(unittest.TestCase):
         self.assertEqual(app.APP_NAME, '词刻')
         self.assertEqual(app.APP_ID, 'WordMoment')
 
-    def test_data_directory_compatibility(self):
+    def test_fixed_data_directory(self):
         with tempfile.TemporaryDirectory() as folder:
             base=Path(folder)
             for platform in ('win32', 'darwin', 'linux'):
@@ -24,7 +24,7 @@ class BrandingTests(unittest.TestCase):
                     self.assertEqual(app.data_dir(),current)
                     legacy.mkdir(parents=True,exist_ok=True)
                     (legacy/'words.sqlite3').touch()
-                    self.assertEqual(app.data_dir(),legacy)
+                    self.assertEqual(app.data_dir(),current)
                     current.mkdir(parents=True,exist_ok=True)
                     (current/'words.sqlite3').touch()
                     self.assertEqual(app.data_dir(),current)
@@ -34,5 +34,5 @@ class BrandingTests(unittest.TestCase):
     def test_environment_override(self):
         with patch.dict(os.environ, {'WORDMOMENT_DATA':'new','DESKTOP_WORDS_DATA':'old'}, clear=True):
             self.assertEqual(app.data_dir(),Path('new'))
-        with patch.dict(os.environ, {'DESKTOP_WORDS_DATA':'old'}, clear=True):
-            self.assertEqual(app.data_dir(),Path('old'))
+        with patch('wordmoment.app.Path.home', return_value=Path('home')), patch.dict(os.environ, {'DESKTOP_WORDS_DATA':'old'}, clear=True):
+            self.assertNotEqual(app.data_dir(),Path('old'))

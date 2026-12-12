@@ -1,6 +1,6 @@
 """SQLite schema 版本化迁移。
 
-替代散落在仓储构造函数中的 PRAGMA 判断；新增迁移只需追加版本步骤。
+初始化当前结构并检查版本，拒绝不支持的数据格式。
 """
 from datetime import datetime
 
@@ -23,23 +23,15 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 
 
 def migrate(db):
-    """把数据库升级到 CURRENT_SCHEMA，返回升级前的版本号。"""
+    """初始化当前数据库结构并记录版本，返回已有版本号。"""
     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if 'schema_meta' in tables:
         version = db.execute('SELECT MAX(version) FROM schema_meta').fetchone()[0] or 0
         if version > CURRENT_SCHEMA:
             raise ValueError('数据由更新版本的软件生成，请使用相同或更新版本打开。')
     columns = {row[1] for row in db.execute('PRAGMA table_info(words)')}
-    if 'pos' in columns:
-        # 旧三列索引一次删除；曝光事件改为负数 word_id 隔离，保留历史统计。
-        with db:
-            db.execute('DROP TABLE words')
-            tables = {row[0] for row in db.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")}
-            if 'library_members' in tables:
-                db.execute('DELETE FROM library_members')
-            if 'events' in tables:
-                db.execute('UPDATE events SET word_id=-abs(word_id) WHERE word_id>0')
+    if columns and columns != {'id', 'english', 'meaning', 'key'}:
+        raise ValueError('数据库词条结构不受支持，不会修改现有数据。')
     db.executescript(SCHEMA_SQL)
     with db:
         db.execute('CREATE TABLE IF NOT EXISTS schema_meta '

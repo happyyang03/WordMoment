@@ -76,7 +76,6 @@ class V2Tests(unittest.TestCase):
         with self.assertRaises(ValueError):self.manager.add_word(lib.id,('word','n. 词'))
         with self.assertRaises(ValueError):self.manager.delete_words(lib.id,self.manager.read(lib),hashlib.sha256(before).hexdigest())
         with self.assertRaises(ValueError):self.manager.inspect(self.source('word,n. 词'),mode='existing',target_id=lib.id)
-        with self.assertRaises(ValueError):self.manager.reset_default()
         self.assertEqual(lib.path.read_bytes(),before)
     def test_delete_scoped_and_failed_write(self):
         lib=self.manager.create_empty('自定义');self.manager.add_word(lib.id,('hello','int. 你好'))
@@ -95,14 +94,6 @@ class V2Tests(unittest.TestCase):
             self.manager.add_word(personal.id,('hello','n. 新释义'));self.manager.synchronize(store)
             self.assertEqual(store.state('hello'),(1,1));self.assertEqual(store.stats(),(1,1,1,1))
             self.assertEqual(store.choose(library_id='default')[1],'quiet')
-        finally:store.db.close()
-    def test_old_index_is_deleted(self):
-        dbpath=self.root/'old.sqlite3';db=sqlite3.connect(dbpath)
-        db.executescript("CREATE TABLE words(id INTEGER PRIMARY KEY,english TEXT,pos TEXT,meaning TEXT,key TEXT); INSERT INTO words VALUES(1,'old','n.','旧','old'); CREATE TABLE events(id INTEGER PRIMARY KEY,word_id INTEGER,day TEXT,at TEXT); INSERT INTO events VALUES(1,1,'2000-01-01','time'); CREATE TABLE library_members(library_id TEXT,word_id INTEGER);")
-        db.close();store=Store(dbpath)
-        try:
-            self.assertNotIn('pos',{r[1] for r in store.db.execute('PRAGMA table_info(words)')})
-            self.assertEqual(store.words(),[]);self.assertEqual(store.stats()[2:],(1,1))
         finally:store.db.close()
     def test_four_new_defaults(self):
         base=ROOT/'src/wordmoment/data/v2';m=LibraryManager(self.root/'all',base)
