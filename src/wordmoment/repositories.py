@@ -80,6 +80,7 @@ class ProgressRepository:
     def mark(self, word_id, field, value):
         if field not in ('mastered', 'priority'):
             raise ValueError('无效状态')
+        before = self._history_stamp()
         english = self.db.execute(
             'SELECT english FROM words WHERE id=?', (word_id,)).fetchone()[0].casefold()
         with self.db:
@@ -87,6 +88,7 @@ class ProgressRepository:
                             (english,))
             self.db.execute(f'UPDATE word_state SET {field}=? WHERE english=?',
                             (int(bool(value)), english))
+        self._advance_history_caches(before)
 
     def annotated(self, library_id=None, listed_only=False):
         query = """SELECT w.id,w.english,w.meaning,
@@ -111,26 +113,45 @@ class ProgressRepository:
     def candidates(self, last_id=None, library_id=None):
         return domain.active_candidates(self.annotated(library_id), last_id)
 
+    def _history_stamp(self):
+        return self.db.total_changes, self.db.execute('PRAGMA data_version').fetchone()[0]
+
+    def _advance_history_caches(self, before):
+        """Known settings/mark writes do not change event counts or word identities."""
+        after = self._history_stamp()
+        if before[1] != after[1]:
+            return
+        for attribute in ('_shown_cache', '_stats_cache'):
+            cached = getattr(self, attribute, None)
+            if cached is not None and cached[0] == before:
+                setattr(self, attribute, (after, *cached[1:]))
+
     def choose(self, last_id=None, library_id=None):
         words = self.candidates(last_id, library_id)
         if not words:
             return None
+        stamp = self._history_stamp()
+        cached = getattr(self, '_shown_cache', None)
         where = "e.kind='display'" if 'kind' in self.event_columns else '1'
-        if 'english' in self.event_columns:
+        if cached is not None and cached[0] == stamp:
+            shown = cached[1]
+        elif 'english' in self.event_columns:
             shown = dict(self.db.execute(
                 f'SELECT COALESCE(e.english,casefold(w.english)),COUNT(*) '
                 f'FROM events e LEFT JOIN words w ON w.id=e.word_id '
                 f'WHERE {where} GROUP BY 1'))
-            counts = [shown.get(w[1].casefold(), shown.get(w[0], 0)) for w in words]
         else:
             shown = dict(self.db.execute(
                 f'SELECT e.word_id,COUNT(*) FROM events e WHERE {where} '
                 'GROUP BY e.word_id'))
-            counts = [shown.get(w[0], 0) for w in words]
+        self._shown_cache = (stamp, shown)
+        counts = ([shown.get(w[1].casefold(), shown.get(w[0], 0)) for w in words]
+                  if 'english' in self.event_columns else [shown.get(w[0], 0) for w in words])
         return self.rng.choices(
             words, weights=domain.priority_weights(words, counts), k=1)[0]
 
     def record(self, word_id):
+        before = self._history_stamp()
         fields = ['word_id', 'day', 'at']
         values = [word_id, time.strftime('%Y-%m-%d'),
                   time.strftime('%Y-%m-%d %H:%M:%S')]
@@ -144,25 +165,53 @@ class ProgressRepository:
         if 'kind' in self.event_columns:
             fields.append('kind')
             values.append('display')
+        identity = values[fields.index('english')] if 'english' in fields else word_id
         with self.db:
             self.db.execute(
                 'INSERT INTO events(' + ','.join(fields) + ') VALUES('
                 + ','.join('?' for _ in fields) + ')', values)
+        after = self._history_stamp()
+        if after[1] != before[1] or after[0] != before[0] + 1:
+            return  # Other connections changed history; rebuild caches on next read.
+        shown = getattr(self, '_shown_cache', None)
+        if shown is not None and shown[0] == before:
+            shown[1][identity] = shown[1].get(identity, 0) + 1
+            self._shown_cache = (after, shown[1])
+        cached = getattr(self, '_stats_cache', None)
+        if cached is not None and cached[0] == before and cached[1] == values[1]:
+            _, day, counts, all_ids, today_ids = cached
+            today, _, total, _ = counts
+            if identity is not None:
+                all_ids.add(identity)
+                today_ids.add(identity)
+            self._stats_cache = (after, day, (today+1,len(today_ids),total+1,len(all_ids)),
+                                 all_ids, today_ids)
 
     def stats(self):
+        stamp, day = self._history_stamp(), time.strftime('%Y-%m-%d')
+        cached = getattr(self, '_stats_cache', None)
+        if cached is not None and cached[:2] == (stamp, day):
+            return cached[2]
         where = "kind='display'" if 'kind' in self.event_columns else '1'
         identity = (
             "COALESCE(english,(SELECT casefold(w.english) FROM words w "
             "WHERE w.id=events.word_id),'legacy:' || word_id)"
             if 'english' in self.event_columns else 'word_id')
-        total, unique = self.db.execute(
-            f'SELECT COUNT(*),COUNT(DISTINCT {identity}) FROM events WHERE {where}'
-        ).fetchone()
-        today, today_unique = self.db.execute(
-            f'SELECT COUNT(*),COUNT(DISTINCT {identity}) FROM events '
-            f'WHERE {where} AND day=?',
-            (time.strftime('%Y-%m-%d'),)).fetchone()
-        return today, today_unique, total, unique
+        all_ids, today_ids = set(), set()
+        today = total = 0
+        for ident, is_today, count in self.db.execute(
+                f'SELECT {identity},day=?,COUNT(*) FROM events WHERE {where} GROUP BY 1,2',
+                (day,)):
+            total += count
+            if ident is not None:
+                all_ids.add(ident)
+            if is_today:
+                today += count
+                if ident is not None:
+                    today_ids.add(ident)
+        counts = today, len(today_ids), total, len(all_ids)
+        self._stats_cache = (stamp, day, counts, all_ids, today_ids)
+        return counts
 
     def get(self, key, default):
         row = self.db.execute('SELECT value FROM settings WHERE key=?',
@@ -173,7 +222,9 @@ class ProgressRepository:
         self.set_many({key: value})
 
     def set_many(self, values):
+        before = self._history_stamp()
         with self.db:
             self.db.executemany(
                 'INSERT OR REPLACE INTO settings VALUES(?,?)',
                 [(key, json.dumps(value)) for key, value in values.items()])
+        self._advance_history_caches(before)

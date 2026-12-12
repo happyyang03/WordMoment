@@ -26,7 +26,7 @@ class ConfigTests(unittest.TestCase):
             (root / 'pyproject.toml').write_text('', encoding='utf-8')
             self.assertEqual(
                 config.resolve_library_dir(root, {}, root / 'data'),
-                root / '词库')
+                root / 'data' / '词库')
             self.assertEqual(
                 config.resolve_library_dir(root, env, root / 'data'),
                 Path('libs'))

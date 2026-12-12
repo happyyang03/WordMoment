@@ -45,12 +45,16 @@ def resolve_data_dir(platform, home, environ=None):
 
 
 def resolve_library_dir(project_root, environ=None, data_path=None):
-    """源码检出时使用项目旁词库目录；安装环境落到应用数据目录。"""
+    """个人词库使用固定数据目录，独立于程序安装或源码位置。"""
     environ = os.environ if environ is None else environ
     override = environ.get(LIBRARY_ENV_VAR)
     if override:
         return Path(override).expanduser()
     candidate = Path(project_root) / '词库'
-    if (Path(project_root) / 'pyproject.toml').is_file():
-        return candidate
     return Path(data_path) / '词库' if data_path is not None else candidate
+
+
+def default_card_config(root):
+    return {'ui_font_size':10,'word_font_size':36,'meaning_font_size':14,
+            'interval':120,'opacity':92,'width':420,'height':300,
+            'x':max(0,root.winfo_screenwidth()-450),'y':max(0,root.winfo_screenheight()-380)}

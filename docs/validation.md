@@ -22,6 +22,8 @@ python -m unittest discover -s tests -v
 | test_library_export.py | 导出回读、失败写入、覆盖拦截、只读保护及个人副本兼容 |
 | test_all_libraries.py | 跨词库来源、词条归属、标记及历史词条排除 |
 | test_geometry.py | 左、上、右副屏坐标、超大卡片及移除屏幕后的位置约束 |
+| test_history_cache.py | 统计增量更新、外部写入失效、跨日、清理、失败写入及新旧事件结构 |
+| test_upgrades.py | 固定数据位置、词库位置迁移、设置及记录延续、迁移冲突、重复启动与高版本数据保护 |
 
 ## 窗口检查
 
@@ -38,6 +40,7 @@ python tests/gui_all_libraries.py
 python tests/gui_stress.py
 python tests/gui_card_geometry.py
 python tests/gui_masking.py
+python tests/gui_upgrade.py
 ```
 
 | 脚本 | 检查内容 |
@@ -52,10 +55,13 @@ python tests/gui_masking.py
 | gui_stress.py | 连续换词、主题与标记切换、词库写入和导出、计时器与数据库重启检查 |
 | gui_card_geometry.py | 模拟多屏负坐标、拖动缩放、最小尺寸、复位、保存与重启 |
 | gui_masking.py | 英文及释义独立遮盖、点击显示、下一词重新遮盖、尺寸适配与设置保存 |
+| gui_upgrade.py | 设置、换词间隔、个人词库、标记与展示记录经过两次界面启动保持 |
 
 ## 本机验证记录（2026-12-11）
 
-Windows / Python 3.13.9：60 项单元测试及上述十组窗口脚本通过。多屏边界使用模拟数据验证，未进行多台物理显示器的完整实机验收。连续操作测试不替代长期挂机验收。
+Windows / Python 3.13.9：72 项单元测试及上述十一组窗口脚本通过。多屏边界使用模拟数据验证，未进行多台物理显示器的完整实机验收。连续操作测试不替代长期挂机验收。
+
+5000 个词、200000 条展示记录，5 次连续操作采样：“选词、记录、统计”中位数由 125.52 毫秒降至 16.62 毫秒；重复统计查询由 84.36 毫秒降至 0.20 毫秒。缓存首次构建及数据变化后的重建不属于重复命中场景。
 
 本轮代码、数据、报告与构建检查见[项目复查记录](review.md)。
 

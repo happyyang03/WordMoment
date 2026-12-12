@@ -27,7 +27,7 @@ def run():
             app.set_card_enabled(True)
             root.update()
             app.change_theme('blue')
-            with patch('wordmoment.app.desktop_bounds', return_value=(-1920,-1080,5760,3240)):
+            with patch('wordmoment.controllers.cards.desktop_bounds', return_value=(-1920,-1080,5760,3240)):
                 app.fields['x'].set('-1400')
                 app.fields['y'].set('-600')
                 app.save()
@@ -70,7 +70,7 @@ def run():
             assert app.config['width']==560 and app.config['height']==380
             assert app.config['x']==-1200 and app.config['y']==-500
             # A removed screen brings the card back into the remaining desktop.
-            with patch('wordmoment.app.desktop_bounds',return_value=(0,0,1920,1080)):
+            with patch('wordmoment.controllers.cards.desktop_bounds',return_value=(0,0,1920,1080)):
                 app.set_card_enabled(True)
                 assert app.config['x']==0 and app.config['y']==0
         finally:

@@ -2,7 +2,7 @@
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
-from .ui import Button, Input, label, scale, FONT, COLORS, app_font
+from .ui import Button, Input, label, scale, COLORS, app_font
 from .vocabulary import valid_name
 
 

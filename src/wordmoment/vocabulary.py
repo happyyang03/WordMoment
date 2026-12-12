@@ -6,13 +6,12 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shutil
 import tempfile
 import unicodedata
 import uuid
-import zipfile
 import weakref
 from .meanings import normalize_meaning
 from .concurrency import exclusive_file_lock

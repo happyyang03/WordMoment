@@ -8,11 +8,16 @@
 WordMoment/
 ├─ app.py                   源码启动入口
 ├─ pyproject.toml           包元数据与构建配置
-├─ src/wordmoment/          应用代码、默认数据及图标
+├─ src/wordmoment/
+│  ├─ app.py               启动入口与应用组装
+│  ├─ controllers/         卡片、词库、列表和设置操作
+│  ├─ views.py             主窗口页面布局
+│  ├─ card_views.py        桌面卡片布局
+│  └─ data/、assets/       默认数据及图标
 ├─ tests/                   单元测试与窗口检查
 ├─ tools/                   数据转换工具
-├─ 词库/                    源码运行时的词库目录
-└─ docs/                    开发、主题和测试说明
+├─ 词库/                    词库文件结构说明
+└─ docs/                    使用指南、开发和测试说明
 ```
 
 ## 数据模型
@@ -26,6 +31,10 @@ WordMoment/
 `catalog.json` 定义四本只读默认词库，ID 为 cet4、cet6、postgraduate、ielts，直接读取包内 TSV。个人词库使用独立目录，支持添加、导入、删除和导出。
 
 词库文件保存词条内容，SQLite 保存索引、展示记录、英文级标记和设置。
+
+程序更新沿用独立的用户数据目录。显式配置 `WORDMOMENT_LIBRARIES` 时继续使用指定目录。`migrations.py` 管理数据库结构版本，拒绝打开超出程序支持版本的数据；新增结构迁移须补充数据保留测试。
+
+展示次数与统计使用内存缓存，新增展示时增量更新。缓存依据本连接修改计数、SQLite data_version 和日期校验；外部写入、记录清理及跨日后重新计算，设置和标记修改保留已有历史缓存。
 
 ## 界面
 
@@ -53,7 +62,7 @@ python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
 
 ## 主题与列表反馈
 
-主题配置见[主题说明](themes.md)。主题切换更新现有控件的颜色，并将选择保存到设置中。
+用户操作见[主题说明](themes.md)。`ui.py` 的 `THEMES`、`COLORS` 和 `set_theme()` 管理配色，`repaint_theme()` 更新现有控件；主题保存在本地设置中。
 
 `selection.py` 管理列表选择与键盘操作。列表内容未变化时跳过重建；浮卡换词不刷新列表。筛选后只保留当前可见的选中词条。
 
@@ -67,8 +76,13 @@ python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
 
 | 模块 | 职责 |
 | --- | --- |
-| app.py | 启动入口、应用状态与事件协调 |
-| views.py / library_views.py | 页面布局与浮卡布局 |
+| app.py | 启动入口、共享应用状态与控制器组装 |
+| controllers/cards.py | 卡片展示、遮盖、拖动、缩放与换词计时 |
+| controllers/libraries.py | 词库切换、新建、导入、删除及导出交互 |
+| controllers/word_list.py | 列表过滤、分页、来源、选择及标记操作 |
+| controllers/settings.py | 主题、参数保存、动态效果与默认设置 |
+| views.py / library_views.py | 主窗口与词库页面布局 |
+| card_views.py | 浮卡布局、缩放边缘与遮盖控件 |
 | ui.py | 控件、字体、主题配置与重绘 |
 | selection.py | 列表选择与键盘交互 |
 | import_dialogs.py / theme_dialog.py | 导入、删除、新建词库和主题弹窗 |
@@ -85,6 +99,8 @@ python -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
 | logging_setup.py | 轮转日志与诊断信息（异常文本可含文件路径） |
 
 `wordmoment.app` 导出 `Store`、`parse_words`、`data_dir` 和 `library_dir`。`Store` 继承 `ProgressRepository`。
+
+四个操作控制器由 `App` 组合使用，共享同一个应用状态；它们不单独创建数据库或 Tk 根窗口。`default_card_config()` 的实现集中于 `config.py`，`app.py` 保留调用入口。
 
 默认配置集中于 `config.py`：备份保留 20 份、事件保留期为 0（保留全部记录）、日志保留 3 份轮转文件、维护间隔 3600 秒、卡片检查间隔 500 毫秒。
 

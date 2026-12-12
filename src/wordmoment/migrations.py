@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 
 def migrate(db):
     """把数据库升级到 CURRENT_SCHEMA，返回升级前的版本号。"""
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'schema_meta' in tables:
+        version = db.execute('SELECT MAX(version) FROM schema_meta').fetchone()[0] or 0
+        if version > CURRENT_SCHEMA:
+            raise ValueError('数据由更新版本的软件生成，请使用相同或更新版本打开。')
     columns = {row[1] for row in db.execute('PRAGMA table_info(words)')}
     if 'pos' in columns:
         # 旧三列索引一次删除；曝光事件改为负数 word_id 隔离，保留历史统计。
