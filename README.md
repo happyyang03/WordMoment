@@ -23,7 +23,7 @@
 选择词库、打开卡片，从一个单词开始。
 
 <p align="center">
-  <a href="docs/images/home.jpg"><img src="docs/images/home.jpg" alt="词刻 1.0.0 学习首页：词库选择、桌面卡片开关和展示统计" width="960" /></a>
+  <a href="docs/images/home.png"><img src="docs/images/home.png" alt="词刻 1.0.0 学习首页：词库选择、桌面卡片开关和展示统计" width="960" /></a>
 </p>
 
 <table>
@@ -32,12 +32,12 @@
     <td width="50%" align="center"><strong>调成喜欢的样子</strong><br />切换主题、设置遮盖，让卡片适合自己的学习习惯。</td>
   </tr>
   <tr>
-    <td><a href="docs/images/word-list.jpg"><img src="docs/images/word-list.jpg" alt="单词列表与词条详情" width="100%" /></a></td>
-    <td><a href="docs/images/settings.jpg"><img src="docs/images/settings.jpg" alt="深海蓝主题与卡片遮盖设置" width="100%" /></a></td>
+    <td><a href="docs/images/word-list.png"><img src="docs/images/word-list.png" alt="单词列表与词条详情" width="100%" /></a></td>
+    <td><a href="docs/images/settings.png"><img src="docs/images/settings.png" alt="英伦靛紫主题与卡片遮盖设置" width="100%" /></a></td>
   </tr>
 </table>
 
-<sub>以上为 Windows 上的 1.0.0 实际界面，使用临时演示数据；点击图片可查看大图。</sub>
+<sub>词刻 1.0.0 · Windows 界面，点击图片可查看大图。</sub>
 
 ---
 
